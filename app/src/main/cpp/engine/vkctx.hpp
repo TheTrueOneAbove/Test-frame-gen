@@ -23,6 +23,7 @@ struct DeviceCaps {
     bool pushConstant16 = false;
     bool inputOutput16 = false;
     bool memoryModel = false;    ///< vulkanMemoryModel enabled
+    bool memoryModelDeviceScope = false;
     bool int64 = false;          ///< shaderInt64 enabled
     bool float64 = false;        ///< shaderFloat64 enabled
     bool subgroupCompute = false;///< subgroup ops available in compute shaders

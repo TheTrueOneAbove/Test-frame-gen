@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "dxbc_translate.hpp"
 #include "lsfg-vk-backend/lsfgvk.hpp"
 #include "lsfg-vk-common/vulkan/shader.hpp"
 #include "lsfg-vk-common/vulkan/vulkan.hpp"
@@ -45,7 +46,17 @@ namespace lsfgvk::backend {
     ShaderRegistry buildShaderRegistry(const lsvk::Vulkan& vk, bool fp16, bool perf,
         const ResourceMap& resources, const DeviceFeatures& features);
 
+    /// version-cap, memory-model-convert and capability-check one module
+    /// exactly as the registry does (exposed for tests)
+    /// @throws ls::error when the device cannot run it
+    std::vector<uint8_t> prepareShaderForDevice(const std::vector<uint8_t>& code, uint32_t id,
+        const DeviceFeatures& features);
+
     /// check whether all shaders of a variant are present
     bool hasShaderSet(const ResourceMap& resources, bool fp16);
+
+    /// descriptor counts the backend binds for a DXBC resource id (255..302);
+    /// false when the id is not used by the backend
+    bool expectedDxbcBindings(uint32_t dxbcId, BindingCounts& out);
 
 }

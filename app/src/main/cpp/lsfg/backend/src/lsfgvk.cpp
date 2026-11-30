@@ -5,6 +5,7 @@
 
 #include "lsfg-vk-backend/lsfgvk.hpp"
 #include "extraction/dll_reader.hpp"
+#include "extraction/dxbc_translate.hpp"
 #include "extraction/shader_registry.hpp"
 #include "helpers/limits.hpp"
 #include "helpers/utils.hpp"
@@ -146,14 +147,45 @@ ResourceMap backend::extractShaderResources(const std::filesystem::path& dll) {
         throw backend::error("Unable to parse Lossless.dll", e);
     }
 
+    // Newer Lossless Scaling builds embed SPIR-V shaders (ids 304..400).
     ResourceMap kept;
     for (auto& [id, data] : all)
-        if (id >= MIN_RESOURCE_ID && id <= MAX_RESOURCE_ID)
-            kept.emplace(id, std::move(data));
+        if (id >= MIN_RESOURCE_ID && id <= MAX_RESOURCE_ID && data.size() >= 4 &&
+                data[0] == 0x03 && data[1] == 0x02 && data[2] == 0x23 && data[3] == 0x07)
+            kept.emplace(id, data);
+    if (backend::hasShaderSet(kept, false) || backend::hasShaderSet(kept, true))
+        return kept;
 
-    if (!backend::hasShaderSet(kept, false) && !backend::hasShaderSet(kept, true))
-        throw backend::error("This Lossless.dll does not contain the expected frame "
-            "generation shaders (Lossless Scaling 3.x is required)");
+    // Older builds only ship the DXBC (Direct3D) originals at ids 255..302:
+    // translate them with DXVK's compiler into the fp32 SPIR-V slots
+    // (DXBC id + 98), checking each against the bindings the backend uses.
+    for (uint32_t id = 255; id <= 302; id++) {
+        BindingCounts expected{};
+        if (!backend::expectedDxbcBindings(id, expected))
+            continue;
+        auto it = all.find(id);
+        if (it == all.end())
+            throw backend::error("This Lossless.dll has no frame generation shader " +
+                std::to_string(id) + " (unsupported Lossless Scaling version)");
+        if (!backend::isDxbc(it->second))
+            throw backend::error("Shader " + std::to_string(id) + " in Lossless.dll has an unknown format");
+        BindingCounts got{};
+        std::vector<uint8_t> spirv;
+        try {
+            spirv = backend::translateDxbc(it->second, &got);
+        } catch (const std::exception& e) {
+            throw backend::error("Unable to convert shader " + std::to_string(id), e);
+        }
+        if (got.buffers != expected.buffers || got.samplers != expected.samplers ||
+                got.sampledImages != expected.sampledImages ||
+                got.storageImages != expected.storageImages)
+            throw backend::error("Shader " + std::to_string(id) +
+                " does not match the expected LSFG 3.1 layout (unsupported Lossless Scaling version)");
+        kept[id + 98] = std::move(spirv);
+    }
+    if (!backend::hasShaderSet(kept, false))
+        throw backend::error("This Lossless.dll does not contain the LSFG 3.1 frame generation "
+            "shaders (Lossless Scaling 3.x is required)");
     return kept;
 }
 

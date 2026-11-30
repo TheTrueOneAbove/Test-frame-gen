@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- deep gradient with two soft accent glows -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="@color/fg_bg_top"
+                android:endColor="@color/fg_bg_bottom" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="radial" android:gradientRadius="70%p"
+                android:centerX="0.0" android:centerY="0.0"
+                android:startColor="#3334D3FF" android:endColor="#0034D3FF" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="radial" android:gradientRadius="80%p"
+                android:centerX="1.0" android:centerY="1.0"
+                android:startColor="#338B5CF6" android:endColor="#008B5CF6" />
+        </shape>
+    </item>
+</layer-list>

@@ -10,6 +10,11 @@ add_compile_options(-Wall -Wextra -Wno-missing-field-initializers -Wno-unused-pa
 
 # lsfg-vk backend (GPL-3.0, ported; see lsfg/LICENSE.md). Runs the Lossless
 # Scaling frame generation shaders read from the user's own Lossless.dll.
+# DXVK's DXBC -> SPIR-V compiler (zlib license, see thirdparty/dxbc), used to
+# translate the shaders of Lossless.dll builds that ship no SPIR-V.
+add_subdirectory(thirdparty/dxbc ${CMAKE_BINARY_DIR}/dxbc EXCLUDE_FROM_ALL)
+target_compile_options(dxbc PRIVATE -w)
+
 file(GLOB LSFG_SOURCES CONFIGURE_DEPENDS
     lsfg/common/src/*.cpp
     lsfg/backend/src/*.cpp
@@ -18,6 +23,7 @@ add_library(lsfgvk STATIC ${LSFG_SOURCES})
 target_include_directories(lsfgvk
     PUBLIC lsfg/common/include lsfg/backend/include
     PRIVATE lsfg/backend/src)
+target_link_libraries(lsfgvk PRIVATE dxbc)
 
 add_library(framegen SHARED
     jni.cpp

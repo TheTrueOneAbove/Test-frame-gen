@@ -57,6 +57,7 @@ namespace lsfgvk::backend {
         bool pushConstant16{};
         bool inputOutput16{};
         bool memoryModel{};
+        bool memoryModelDeviceScope{};
         bool subgroupCompute{};
         uint32_t subgroupOps{};
     };
