@@ -10,8 +10,14 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 * **Without the DLL**, it uses FrameGen's own GPU motion-compensated
   interpolator, so the app works out of the box.
 
-**Download:** [`release/FrameGen-v1.0.0.apk`](release/FrameGen-v1.0.0.apk)
-(sha256 `315c25427740b5f44664bd29cc8417eefbd754e4ff49e8200c609ac06ad12cd0`)
+## ⬇ Download
+
+**[Download FrameGen-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.0.0.apk)**
+(3.5 MB, sha256 `315c25427740b5f44664bd29cc8417eefbd754e4ff49e8200c609ac06ad12cd0`)
+
+Open the link on your phone and install the file. If Android asks, allow
+installs from your browser or file manager. The same file is in this repo at
+[`release/FrameGen-v1.0.0.apk`](release/FrameGen-v1.0.0.apk).
 
 > **Testing status:** the APK builds, passes Android lint with 0 errors, and
 > is v2-signed with 16 KB-aligned native code. The built-in interpolator's
