@@ -58,6 +58,7 @@ Engine::~Engine() {
         }
         if (cmdPool_) vkDestroyCommandPool(ctx_.device, cmdPool_, nullptr);
         if (setPool_) vkDestroyDescriptorPool(ctx_.device, setPool_, nullptr);
+        if (queryPool_) vkDestroyQueryPool(ctx_.device, queryPool_, nullptr);
         if (cache_) {
             size_t size = 0;
             if (vkGetPipelineCacheData(ctx_.device, cache_, &size, nullptr) == VK_SUCCESS && size > 0) {
@@ -117,10 +118,20 @@ bool Engine::init(std::string& err) {
         };
         const VkFenceCreateInfo fi{.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         if (vkAllocateCommandBuffers(ctx_.device, &ai, &s.cmd) != VK_SUCCESS ||
+            vkAllocateCommandBuffers(ctx_.device, &ai, &s.endCmd) != VK_SUCCESS ||
             vkCreateFence(ctx_.device, &fi, nullptr, &s.fence) != VK_SUCCESS) {
             err = "frame command buffers";
             return false;
         }
+    }
+    if (ctx_.caps.timestamps) {
+        const VkQueryPoolCreateInfo qpi{
+            .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+            .queryType = VK_QUERY_TYPE_TIMESTAMP,
+            .queryCount = static_cast<uint32_t>(slots_.size() * 2),
+        };
+        if (vkCreateQueryPool(ctx_.device, &qpi, nullptr, &queryPool_) != VK_SUCCESS)
+            queryPool_ = VK_NULL_HANDLE; // timing is optional
     }
     const VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64};
     const VkDescriptorPoolCreateInfo dpi{
@@ -319,8 +330,11 @@ void Engine::renderLoop() {
                                  cfg.lsfgPerformance != o.lsfgPerformance ||
                                  cfg.allowFp16 != o.allowFp16 ||
                                  cfg.builtinFlowScale != o.builtinFlowScale;
-            if (rebuild)
+            if (rebuild) {
                 destroyBackends();
+                lsfgGenTarget_ = 0;
+                genCandidate_ = 0;
+            }
             // retry LSFG on every settings change (e.g. after importing the DLL)
             if (lsfgFailed_ && activeBackend_ != 1) {
                 lsfgFailed_ = false;
@@ -339,6 +353,7 @@ void Engine::renderLoop() {
             stats_.realFps = static_cast<float>(realCount_ / elapsed);
             stats_.outputFps = static_cast<float>(outCount_ / elapsed);
             stats_.processMs = realCount_ > 0 ? static_cast<float>(procAccumMs_ / realCount_) : 0.0F;
+            stats_.gpuMs = static_cast<float>(gpuMsEma_);
             stats_.activeBackend = activeBackend_;
             stats_.width = static_cast<int32_t>(backendW_);
             stats_.height = static_cast<int32_t>(backendH_);
@@ -387,13 +402,26 @@ void Engine::releaseFinished(bool waitAll) {
 }
 
 Engine::InFlight& Engine::nextSlot() {
-    InFlight& s = slots_[slotIndex_++ % slots_.size()];
+    const uint32_t index = slotIndex_++ % static_cast<uint32_t>(slots_.size());
+    InFlight& s = slots_[index];
     if (s.pending) {
         vkWaitForFences(ctx_.device, 1, &s.fence, VK_TRUE, 2'000'000'000ULL);
         if (s.image != nullptr)
             AImage_delete(s.image);
         s.image = nullptr;
         s.pending = false;
+    }
+    if (s.timed && queryPool_ != VK_NULL_HANDLE) {
+        // two frames old, normally complete; skipped (not waited for) if not
+        uint64_t r[4] = {};
+        const VkResult qr = vkGetQueryPoolResults(ctx_.device, queryPool_, index * 2, 2, sizeof(r), r,
+            2 * sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+        if (qr == VK_SUCCESS && r[1] != 0 && r[3] != 0 && r[2] >= r[0]) {
+            const double ms = static_cast<double>(r[2] - r[0]) * ctx_.caps.timestampPeriod / 1e6;
+            if (ms < 1000.0)
+                gpuMsEma_ = gpuMsEma_ <= 0 ? ms : gpuMsEma_ + (ms - gpuMsEma_) * 0.1;
+        }
+        s.timed = false;
     }
     vkResetFences(ctx_.device, 1, &s.fence);
     return s;
@@ -419,11 +447,31 @@ void Engine::destroyBackends() {
 }
 
 bool Engine::ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std::string& err) {
-    const size_t generated = static_cast<size_t>(std::clamp(cfg.multiplier, 2, 8) - 1);
+    const size_t maxGenerated = static_cast<size_t>(std::clamp(cfg.multiplier, 2, 8) - 1);
+    const size_t generated = lsfgGenTarget_ > 0 ? std::min(lsfgGenTarget_, maxGenerated) : maxGenerated;
     if (lsfg_.context != nullptr && lsfg_.width == width && lsfg_.height == height &&
         lsfg_.generated == generated && lsfg_.flowScale == cfg.lsfgFlowScale &&
         lsfg_.perf == cfg.lsfgPerformance && lsfg_.fp16 == cfg.allowFp16)
         return true;
+
+    // Same shader set: keep the compiled pipelines, only rebuild the context.
+    if (lsfg_.instance && lsfg_.perf == cfg.lsfgPerformance && lsfg_.fp16 == cfg.allowFp16) {
+        vkQueueWaitIdle(ctx_.queue);
+        if (lsfg_.context != nullptr)
+            lsfg_.instance->closeContext(*lsfg_.context);
+        lsfg_.context = nullptr;
+        lsfg_.sourceSets = {};
+        lsfg_.destSets.clear();
+        vkResetDescriptorPool(ctx_.device, setPool_, 0);
+        try {
+            lsfg_.context = &lsfg_.instance->openContext(width, height, cfg.lsfgFlowScale, generated);
+        } catch (const std::exception& e) {
+            err = e.what();
+            destroyBackends();
+            return false;
+        }
+        return finishLsfg(width, height, generated, cfg, err);
+    }
 
     destroyBackends();
     setStatus("Preparing LSFG shaders...");
@@ -469,6 +517,11 @@ bool Engine::ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std:
         return false;
     }
 
+    return finishLsfg(width, height, generated, cfg, err);
+}
+
+bool Engine::finishLsfg(uint32_t width, uint32_t height, size_t generated, const Config& cfg,
+                        std::string& err) {
     const GfxPipelines& gfx = presenter_->gfx();
     for (int i = 0; i < 2; i++) {
         lsfg_.sourceSets[i] = gfx.makeBlitSet(setPool_,
@@ -496,7 +549,7 @@ bool Engine::ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std:
     backendH_ = height;
     frameIndex_ = 0;
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "LSFG x%d (%s, %s)", cfg.multiplier,
+    std::snprintf(buf, sizeof(buf), "LSFG x%zu (%s, %s)", generated + 1,
                   cfg.lsfgPerformance ? "performance" : "quality",
                   lsfg_.instance->usesFp16() ? "fp16" : "fp32");
     setStatus(buf);
@@ -640,11 +693,16 @@ void Engine::processFrame() {
     const bool useLsfg = activeBackend_ == 1;
 
     InFlight& slot = nextSlot();
+    const uint32_t queryBase = static_cast<uint32_t>(&slot - slots_.data()) * 2;
     slot.image = image;
     VkCommandBuffer cmd = slot.cmd;
     const VkCommandBufferBeginInfo bi{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                       .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     vkBeginCommandBuffer(cmd, &bi);
+    if (queryPool_ != VK_NULL_HANDLE) {
+        vkCmdResetQueryPool(cmd, queryPool_, queryBase, 2);
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, queryPool_, queryBase);
+    }
 
     const int cur = static_cast<int>(frameIndex_ & 1);
     if (!useLsfg && !builtin_.initRecorded) {
@@ -686,8 +744,11 @@ void Engine::processFrame() {
     memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                   VK_ACCESS_SHADER_READ_BIT);
-    if (!useLsfg)
+    if (!useLsfg) {
         builtin_.interp->recordAnalysis(cmd, cur, frameIndex_ > 0);
+        if (queryPool_ != VK_NULL_HANDLE)
+            vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPool_, queryBase + 1);
+    }
     vkEndCommandBuffer(cmd);
 
     const VkSubmitInfo si{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1,
@@ -704,6 +765,7 @@ void Engine::processFrame() {
         return;
     }
     slot.pending = true;
+    slot.timed = queryPool_ != VK_NULL_HANDLE && !useLsfg;
 
     if (useLsfg) {
         try {
@@ -714,6 +776,15 @@ void Engine::processFrame() {
             lsfgError_ = e.what();
             destroyBackends();
             return;
+        }
+        if (queryPool_ != VK_NULL_HANDLE) {
+            // close the timing after the last LSFG pass (same queue, submission order)
+            vkBeginCommandBuffer(slot.endCmd, &bi);
+            vkCmdWriteTimestamp(slot.endCmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPool_, queryBase + 1);
+            vkEndCommandBuffer(slot.endCmd);
+            const VkSubmitInfo esi{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1,
+                                   .pCommandBuffers = &slot.endCmd};
+            slot.timed = vkQueueSubmit(ctx_.queue, 1, &esi, VK_NULL_HANDLE) == VK_SUCCESS;
         }
     }
 
@@ -729,6 +800,22 @@ void Engine::processFrame() {
             return n;
         return std::clamp(static_cast<int>(std::lround(intervalNs_ / static_cast<double>(periodNs))), 1, n);
     };
+
+    if (useLsfg && cfg.adaptive && intervalNs_ > 0) {
+        // Generate only as many frames as the display can show; change the
+        // context only after the need has been stable for 1.5 s.
+        const size_t want = static_cast<size_t>(std::max(1, displayable(std::clamp(cfg.multiplier, 2, 8)) - 1));
+        const auto now = Clock::now();
+        if (want == lsfg_.generated) {
+            genCandidate_ = 0;
+        } else if (want != genCandidate_) {
+            genCandidate_ = want;
+            genCandidateSince_ = now;
+        } else if (now - genCandidateSince_ > std::chrono::milliseconds(1500)) {
+            lsfgGenTarget_ = want; // applied by ensureLsfg on the next frame
+            genCandidate_ = 0;
+        }
+    }
 
     std::vector<Presenter::Draw> draws;
     const uint32_t w = backendW_, h = backendH_;

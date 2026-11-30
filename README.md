@@ -12,26 +12,37 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 
 ## ⬇ Download
 
-**[Download FrameGen-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.1.0.apk)**
-(13.5 MB, sha256 `ae4cf82cb799f67d3adfcabe0c0ade0890ba5b4e7708f4d6d1b65a148b1b110d`)
+**[Download FrameGen-v1.2.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.2.0.apk)**
+(13.5 MB, sha256 `f5e202e58afe6574c80e7a2e77ec5ea7614a990aa7095480eaca7438440a05d9`)
 
 Open the link on your phone and install the file. If Android asks, allow
 installs from your browser or file manager. The same file is in this repo at
-[`release/FrameGen-v1.1.0.apk`](release/FrameGen-v1.1.0.apk). It is signed
-with the same key as v1.0.0, so it installs over the old version.
+[`release/FrameGen-v1.2.0.apk`](release/FrameGen-v1.2.0.apk). It is signed
+with the same key as earlier versions, so it installs over them.
+
+**New in 1.2.0**
+* **Optimized presets:**
+  * Snapdragon 8 Elite (Galaxy S25), Balanced, Max smoothness, Best quality,
+    and Battery saver.
+  * On first launch, the preset for your chip is applied automatically: 8 Elite
+    phones get 65 % resolution, LSFG performance mode, flow 50 % and 2x.
+* **LSFG no longer generates frames you can't see.** With *Adaptive* on, the
+  number of generated frames follows what the display can actually show. For
+  example, at 4x with a 60 fps game on a 120 Hz screen, it now generates 1
+  frame instead of 3.
+* **GPU time in the performance overlay:** `game fps → output fps · GPU ms`.
+  This shows whether the GPU is the bottleneck.
+* **New look:** a *Liquid glass* theme with a slowly drifting colour background,
+  frosted panels and a glossy Launch button, plus a true-black *AMOLED* theme.
+  Switch on **Tuning → Appearance**.
 
 **New in 1.1.0**
-* **Lossless.dll import works with Direct3D-only DLLs.** Builds of Lossless
-  Scaling that ship only DXBC shaders, with no embedded Vulkan SPIR-V, used to
-  be rejected. Their shaders are now converted to Vulkan once, at import.
-* **New launcher UI:**
-  * Browse your installed games with real icons, search, and a games filter.
-  * Pick a game and press **Launch**.
-  * Tuning, LSFG, Setup and About pages sit on a side rail.
-  * Works in portrait and landscape.
-* **Wider GPU support for LSFG.** If the GPU lacks the Vulkan memory model, or
-  can't write storage images without a declared format, the shaders are
-  rewritten to compatible forms. All variants were checked with `spirv-val`.
+* **Lossless.dll import works with Direct3D-only DLLs.** Builds that ship only
+  DXBC shaders are converted to Vulkan once, at import.
+* **Launcher UI:** a game library with icons, a launch panel, and Tuning, LSFG,
+  Setup and About pages on a side rail.
+* **Wider GPU support for LSFG:** the shaders are rewritten automatically when
+  the GPU lacks certain Vulkan features.
 
 > **Testing status:**
 > * The APK builds, passes Android lint with 0 errors, and is v2-signed with
@@ -44,9 +55,9 @@ with the same key as v1.0.0, so it installs over the old version.
 > * The app has **not yet been run on a physical Android device**. Please
 >   report what you see on yours.
 
-| Landscape | Portrait |
-|---|---|
-| ![Library, landscape](docs/screenshots/library-landscape.png) | ![Library, portrait](docs/screenshots/library-portrait.png) |
+| Liquid glass (landscape) | Liquid glass (portrait) | AMOLED |
+|---|---|---|
+| ![Library, landscape](docs/screenshots/library-landscape.png) | ![Library, portrait](docs/screenshots/library-portrait.png) | ![Tuning, AMOLED](docs/screenshots/tuning-amoled.png) |
 
 <sub>UI previews rendered with sample apps.</sub>
 

@@ -101,7 +101,12 @@ public class ScreenshotTest {
     }
 
     private void capture(String prefix) throws Exception {
+        capture(prefix, Prefs.THEME_GLASS);
+    }
+
+    private void capture(String prefix, int theme) throws Exception {
         installApps();
+        new Prefs(RuntimeEnvironment.getApplication()).putInt("theme", theme);
         ActivityController<MainActivity> ctl = Robolectric.buildActivity(MainActivity.class).setup();
         settle();
         MainActivity act = ctl.get();
@@ -126,5 +131,17 @@ public class ScreenshotTest {
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     public void landscape() throws Exception {
         capture("landscape");
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    public void landscapeAmoled() throws Exception {
+        capture("amoled_landscape", Prefs.THEME_AMOLED);
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
+    public void portraitAmoled() throws Exception {
+        capture("amoled_portrait", Prefs.THEME_AMOLED);
     }
 }

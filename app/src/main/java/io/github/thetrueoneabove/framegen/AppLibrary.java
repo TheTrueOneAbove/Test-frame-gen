@@ -158,6 +158,7 @@ final class AppLibrary {
         @Override
         public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_app, parent, false);
+            v.setBackground(Glass.tile(parent.getContext()));
             return new Holder(v);
         }
 
