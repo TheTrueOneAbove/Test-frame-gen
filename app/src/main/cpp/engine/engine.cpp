@@ -444,6 +444,7 @@ bool Engine::ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std:
         f.pushConstant16 = ctx_.caps.pushConstant16;
         f.inputOutput16 = ctx_.caps.inputOutput16;
         f.memoryModel = ctx_.caps.memoryModel;
+        f.memoryModelDeviceScope = ctx_.caps.memoryModelDeviceScope;
         f.subgroupCompute = ctx_.caps.subgroupCompute;
         f.subgroupOps = ctx_.caps.subgroupOps;
 

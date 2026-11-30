@@ -2,57 +2,98 @@
 package io.github.thetrueoneabove.framegen;
 
 import android.Manifest;
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Insets;
-import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
-import android.widget.ScrollView;
-import android.widget.SeekBar;
-import android.widget.Spinner;
-import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.widget.ImageViewCompat;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipDrawable;
+import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.navigationrail.NavigationRailView;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.snackbar.Snackbar;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.HashMap;
+import java.util.Map;
 
 import rikka.shizuku.Shizuku;
 
-public final class MainActivity extends Activity {
+/** Launcher-style home: app library, launch panel and settings pages. */
+public final class MainActivity extends AppCompatActivity {
     private static final int REQ_PROJECTION = 1;
     private static final int REQ_DLL = 2;
     private static final int REQ_NOTIFICATIONS = 3;
+    private static final String REPO_URL = "https://github.com/TheTrueOneAbove/Test-frame-gen";
 
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private Prefs prefs;
-    private LinearLayout content;
-    private TextView permissionsText;
-    private LinearLayout permissionButtons;
-    private TextView dllText;
-    private TextView targetText;
-    private Button startButton;
-    private View shizukuSection;
-    private float dp;
+    private UiKit ui;
+    private View root;
+    private FrameLayout pageContainer;
+    private NavigationRailView rail;
+    private final Map<Integer, View> pages = new HashMap<>();
+    private int currentPage = R.id.nav_library;
+
+    // launch panel
+    private View launchPanel;
+    private ImageView selIcon;
+    private TextView selName;
+    private TextView selDetail;
+    private MaterialButton launchButton;
+    private TextView launchHint;
+    private MaterialButtonToggleGroup modeGroup;
+    private ChipGroup multiplierChips;
+    private TextView headerSubtitle;
+    private LinearLayout statusPills;
+
+    // library
+    private AppLibrary.Adapter adapter;
+    private TextView libraryCount;
+    private TextView libraryEmpty;
+    private Chip gamesChip;
+    private boolean libraryLoaded;
+
+    // LSFG page
+    private TextView lsfgStatus;
+    private LinearProgressIndicator lsfgProgress;
+    private boolean importing;
+
+    // setup page
+    private LinearLayout setupColumn;
 
     private final Shizuku.OnRequestPermissionResultListener shizukuListener =
             (code, result) -> runOnUiThread(this::refresh);
@@ -63,14 +104,42 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
-        dp = getResources().getDisplayMetrics().density;
-        buildUi();
+        ui = new UiKit(this);
+        setContentView(R.layout.activity_main);
+
+        root = findViewById(R.id.root);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsets.CONSUMED;
+        });
+
+        headerSubtitle = findViewById(R.id.header_subtitle);
+        statusPills = findViewById(R.id.status_pills);
+        pageContainer = findViewById(R.id.page_container);
+        rail = findViewById(R.id.nav_rail);
+        rail.setOnItemSelectedListener(item -> {
+            showPage(item.getItemId());
+            return true;
+        });
+
+        setupLaunchPanel();
+        if (savedInstanceState != null)
+            currentPage = savedInstanceState.getInt("page", R.id.nav_library);
+        rail.setSelectedItemId(currentPage);
+        showPage(currentPage);
+
         Shizuku.addRequestPermissionResultListener(shizukuListener);
         Shizuku.addBinderReceivedListenerSticky(binderListener);
         Shizuku.addBinderDeadListener(binderDeadListener);
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
-        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("page", currentPage);
     }
 
     @Override
@@ -78,6 +147,7 @@ public final class MainActivity extends Activity {
         Shizuku.removeRequestPermissionResultListener(shizukuListener);
         Shizuku.removeBinderReceivedListener(binderListener);
         Shizuku.removeBinderDeadListener(binderDeadListener);
+        handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
@@ -87,308 +157,494 @@ public final class MainActivity extends Activity {
         refresh();
     }
 
-    // --- UI construction -----------------------------------------------------
+    // --- navigation ------------------------------------------------------------
 
-    private int px(float v) {
-        return Math.round(v * dp);
+    private void showPage(int id) {
+        currentPage = id;
+        View page = pages.get(id);
+        if (page == null) {
+            page = buildPage(id);
+            pages.put(id, page);
+            pageContainer.addView(page, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        for (View p : pages.values()) p.setVisibility(p == page ? View.VISIBLE : View.GONE);
+        refresh();
     }
 
-    private TextView header(String text) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        t.setPadding(0, px(20), 0, px(6));
-        content.addView(t);
-        return t;
+    private View buildPage(int id) {
+        FrameLayout holder = new FrameLayout(this);
+        if (id == R.id.nav_library) {
+            getLayoutInflater().inflate(R.layout.page_library, holder, true);
+            setupLibrary(holder);
+        } else if (id == R.id.nav_generator) {
+            buildTuning(ui.page(holder));
+        } else if (id == R.id.nav_lsfg) {
+            buildLsfg(ui.page(holder));
+        } else if (id == R.id.nav_setup) {
+            setupColumn = ui.page(holder);
+        } else {
+            buildAbout(ui.page(holder));
+        }
+        return holder;
     }
 
-    private TextView note(String text) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        t.setAlpha(0.8f);
-        t.setPadding(0, px(2), 0, px(6));
-        content.addView(t);
-        return t;
+    private void go(int id) {
+        rail.setSelectedItemId(id);
     }
 
-    private Button button(ViewGroup parent, String text, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setOnClickListener(l);
-        parent.addView(b, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return b;
+    // --- launch panel ----------------------------------------------------------
+
+    private void setupLaunchPanel() {
+        launchPanel = findViewById(R.id.launch_panel);
+        selIcon = findViewById(R.id.sel_icon);
+        selName = findViewById(R.id.sel_name);
+        selDetail = findViewById(R.id.sel_detail);
+        launchButton = findViewById(R.id.btn_launch);
+        launchHint = findViewById(R.id.launch_hint);
+        modeGroup = findViewById(R.id.mode_group);
+        multiplierChips = findViewById(R.id.chips_multiplier);
+
+        modeGroup.check(prefs.mode() == Prefs.MODE_SHIZUKU ? R.id.btn_mode_shizuku : R.id.btn_mode_capture);
+        modeGroup.addOnButtonCheckedListener((g, id, checked) -> {
+            if (!checked) return;
+            prefs.putInt("mode", id == R.id.btn_mode_shizuku ? Prefs.MODE_SHIZUKU : Prefs.MODE_PROJECTION);
+            refresh();
+        });
+
+        for (int m = 2; m <= 6; m++) {
+            Chip chip = new Chip(this);
+            chip.setChipDrawable(ChipDrawable.createFromAttributes(this, null, 0,
+                    com.google.android.material.R.style.Widget_Material3_Chip_Filter));
+            chip.setId(View.generateViewId());
+            chip.setText(m + "x");
+            chip.setTag(m);
+            chip.setCheckable(true);
+            chip.setCheckedIconVisible(false);
+            multiplierChips.addView(chip);
+            if (m == prefs.multiplier()) chip.setChecked(true);
+        }
+        multiplierChips.setOnCheckedStateChangeListener((group, ids) -> {
+            if (ids.isEmpty()) return;
+            Chip c = group.findViewById(ids.get(0));
+            if (c != null && c.getTag() instanceof Integer) {
+                prefs.putInt("multiplier", (Integer) c.getTag());
+                pushSettings();
+                refresh();
+            }
+        });
+        launchButton.setOnClickListener(v -> onLaunch());
+        showSelection();
     }
 
-    private LinearLayout row() {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        content.addView(r);
-        return r;
+    private void showSelection() {
+        String pkg = prefs.targetPackage();
+        if (pkg.isEmpty()) {
+            selIcon.setImageResource(R.drawable.ic_nav_library);
+            ImageViewCompat.setImageTintList(selIcon, ColorStateList.valueOf(getColor(R.color.fg_text_2)));
+            selName.setText("No app selected");
+            selDetail.setText("Pick a game from the library");
+        } else {
+            ImageViewCompat.setImageTintList(selIcon, null); // show the real app icon colours
+            AppLibrary.icon(selIcon, pkg);
+            selName.setText(prefs.targetLabel());
+            selDetail.setText(pkg);
+        }
     }
 
-    private Switch toggle(String text, String key, boolean value) {
-        Switch s = new Switch(this);
-        s.setText(text);
-        s.setChecked(value);
-        s.setPadding(0, px(6), 0, px(6));
-        s.setOnCheckedChangeListener((b, checked) -> {
-            prefs.putBool(key, checked);
+    private String generatorName() {
+        boolean shaders = lsfgImported();
+        switch (prefs.backend()) {
+            case NativeEngine.BACKEND_LSFG: return "LSFG";
+            case NativeEngine.BACKEND_BUILTIN: return "Built-in";
+            default: return shaders ? "LSFG" : "Built-in";
+        }
+    }
+
+    // --- library ---------------------------------------------------------------
+
+    private void setupLibrary(View page) {
+        RecyclerView grid = page.findViewById(R.id.app_grid);
+        libraryCount = page.findViewById(R.id.library_count);
+        libraryEmpty = page.findViewById(R.id.library_empty);
+        gamesChip = page.findViewById(R.id.chip_games);
+        GridLayoutManager glm = new GridLayoutManager(this, 4);
+        grid.setLayoutManager(glm);
+        grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int span = Math.max(3, (r - l) / ui.px(100));
+            if (glm.getSpanCount() != span) glm.setSpanCount(span);
+        });
+        adapter = new AppLibrary.Adapter(app -> {
+            prefs.setTarget(app.pkg, app.activity, app.label);
+            showSelection();
+            refresh();
+        });
+        adapter.setSelected(prefs.targetPackage());
+        grid.setAdapter(adapter);
+
+        TextView search = page.findViewById(R.id.search);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                adapter.setQuery(s.toString());
+                updateLibraryCount();
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {}
+        });
+        gamesChip.setOnCheckedChangeListener((b, checked) -> {
+            prefs.putBool("gamesOnly", checked);
+            adapter.setGamesOnly(checked);
+            updateLibraryCount();
+        });
+
+        libraryCount.setText("Loading apps…");
+        AppLibrary.load(this, apps -> {
+            if (isDestroyed()) return;
+            adapter.setApps(apps);
+            boolean gamesOnly = prefs.raw().getBoolean("gamesOnly", true) && adapter.hasGames();
+            gamesChip.setChecked(gamesOnly);
+            gamesChip.setVisibility(adapter.hasGames() ? View.VISIBLE : View.GONE);
+            adapter.setGamesOnly(gamesOnly);
+            libraryLoaded = true;
+            updateLibraryCount();
+        });
+    }
+
+    private void updateLibraryCount() {
+        if (!libraryLoaded) return;
+        int n = adapter.shownCount();
+        libraryCount.setText(n + (gamesChip.isChecked() ? (n == 1 ? " game" : " games") : (n == 1 ? " app" : " apps")));
+        libraryEmpty.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
+        libraryEmpty.setText(gamesChip.isChecked() ? "No games found.\nTurn off the Games filter to see every app."
+                : "No apps match your search.");
+    }
+
+    // --- tuning page -------------------------------------------------------------
+
+    private void buildTuning(LinearLayout p) {
+        ui.pageTitle(p, "Tuning", "Changes apply right away, even while a game is running.");
+
+        LinearLayout gen = ui.card(p, R.drawable.ic_frames, "Frame generation");
+        ui.segmented(gen, "Generator", new String[] {"Auto", "LSFG", "Built-in"}, prefs.backend(), v -> {
+            prefs.putInt("backend", v);
+            pushSettings();
+            refresh();
+        });
+        ui.body(gen, "Auto uses LSFG when Lossless.dll is imported and the built-in generator otherwise.")
+                .setPadding(0, ui.px(6), 0, ui.px(4));
+        ui.toggle(gen, "Adaptive pacing", "Never queue more frames than the display can show",
+                prefs.adaptive(), v -> setBool("adaptive", v));
+        ui.toggle(gen, "Performance overlay", "fps, generator and frame time on screen",
+                prefs.showHud(), v -> setBool("hud", v));
+
+        LinearLayout cap = ui.card(p, R.drawable.ic_nav_library, "Capture");
+        ui.slider(cap, "Capture resolution", 50, 100, 5, prefs.renderScalePercent(), v -> v + "%", v -> {
+            prefs.putInt("renderScale", v);
             pushSettings();
         });
-        content.addView(s);
-        return s;
-    }
+        ui.body(cap, "Lower is cheaper. In Shizuku mode this is also the game's own render resolution. "
+                + "Takes effect on the next launch.");
 
-    private Spinner choice(String label, String[] items, int selected, IntConsumer onSelect) {
-        TextView t = new TextView(this);
-        t.setText(label);
-        t.setPadding(0, px(8), 0, 0);
-        content.addView(t);
-        Spinner sp = new Spinner(this);
-        ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items);
-        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        sp.setAdapter(ad);
-        sp.setSelection(selected);
-        sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                onSelect.accept(position);
-                pushSettings();
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {}
+        LinearLayout lsfg = ui.card(p, R.drawable.ic_nav_lsfg, "LSFG");
+        ui.slider(lsfg, "Flow scale", 25, 100, 5, prefs.lsfgFlowPercent(), v -> v + "%", v -> {
+            prefs.putInt("lsfgFlow", v);
+            pushSettings();
         });
-        content.addView(sp);
-        return sp;
+        ui.toggle(lsfg, "Performance mode", "Lighter shader set, recommended on phones",
+                prefs.lsfgPerformance(), v -> setBool("lsfgPerf", v));
+        ui.toggle(lsfg, "FP16 shaders", "Used when both the GPU and the DLL support them",
+                prefs.allowFp16(), v -> setBool("fp16", v));
+
+        LinearLayout builtin = ui.card(p, R.drawable.ic_nav_tune, "Built-in generator");
+        ui.segmented(builtin, "Motion quality", new String[] {"Fast", "Balanced", "Quality"},
+                prefs.builtinQuality(), v -> {
+                    prefs.putInt("builtinQuality", v);
+                    pushSettings();
+                });
+
+        LinearLayout shz = ui.card(p, R.drawable.ic_nav_setup, "Shizuku mode");
+        ui.segmented(shz, "Orientation", new String[] {"Landscape", "Portrait", "Current"},
+                prefs.orientation(), v -> prefs.putInt("orientation", v));
+        ui.toggle(shz, "Restart the game on launch", "Needed when the game is already open",
+                prefs.restartApp(), v -> prefs.putBool("restartApp", v));
+
+        LinearLayout adv = ui.card(p, R.drawable.ic_nav_about, "Advanced");
+        ui.toggle(adv, "Align to vsync", "Submit frames mid-refresh for even pacing",
+                prefs.vsyncAlign(), v -> setBool("vsync", v));
+        ui.toggle(adv, "Swapchain pre-rotation", "Turn off if the picture appears rotated",
+                prefs.preRotate(), v -> setBool("preRotate", v));
     }
 
-    private interface IntConsumer {
-        void accept(int v);
+    private void setBool(String key, boolean v) {
+        prefs.putBool(key, v);
+        pushSettings();
+        refresh();
     }
 
-    private interface Formatter {
-        String format(int v);
-    }
+    // --- LSFG page ---------------------------------------------------------------
 
-    private void slider(String label, int min, int max, int value, Formatter fmt, IntConsumer onChange) {
-        TextView t = new TextView(this);
-        t.setPadding(0, px(8), 0, 0);
-        t.setText(label + ": " + fmt.format(value));
-        content.addView(t);
-        SeekBar sb = new SeekBar(this);
-        sb.setMin(min);
-        sb.setMax(max);
-        sb.setProgress(value);
-        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                t.setText(label + ": " + fmt.format(progress));
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-                onChange.accept(seekBar.getProgress());
-                pushSettings();
-            }
-        });
-        content.addView(sb);
-    }
-
-    private void buildUi() {
-        ScrollView scroll = new ScrollView(this);
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(px(20), px(12), px(20), px(32));
-        scroll.addView(content);
-        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return WindowInsets.CONSUMED;
-        });
-        setContentView(scroll);
-
-        TextView title = new TextView(this);
-        title.setText("FrameGen");
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
-        content.addView(title);
-        note("Frame generation for Android games. Uses Lossless Scaling's LSFG when you import your own "
-                + "Lossless.dll, otherwise FrameGen's built-in motion-compensated interpolation.");
-
-        startButton = new Button(this);
-        startButton.setAllCaps(false);
-        startButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        startButton.setOnClickListener(v -> onStartStop());
-        content.addView(startButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // mode
-        header("Capture mode");
-        RadioGroup modes = new RadioGroup(this);
-        RadioButton projection = new RadioButton(this);
-        projection.setId(View.generateViewId());
-        projection.setText("Screen capture (no root needed)");
-        RadioButton shizuku = new RadioButton(this);
-        shizuku.setId(View.generateViewId());
-        shizuku.setText("Shizuku virtual display (lowest latency)");
-        modes.addView(projection);
-        modes.addView(shizuku);
-        modes.check(prefs.mode() == Prefs.MODE_SHIZUKU ? shizuku.getId() : projection.getId());
-        modes.setOnCheckedChangeListener((g, id) -> {
-            prefs.putInt("mode", id == shizuku.getId() ? Prefs.MODE_SHIZUKU : Prefs.MODE_PROJECTION);
-            refresh();
-        });
-        content.addView(modes);
-        note("Screen capture: start, choose \"A single app\" in the Android dialog and pick your game. "
-                + "Shizuku: the game runs on a private virtual display and FrameGen shows it full screen "
-                + "(no capture dialog, no overlay). Touches and the back gesture are forwarded.");
-
-        // permissions
-        header("Setup");
-        permissionsText = note("");
-        permissionButtons = new LinearLayout(this);
-        permissionButtons.setOrientation(LinearLayout.VERTICAL);
-        content.addView(permissionButtons);
-
-        // Shizuku-only settings
-        LinearLayout shz = new LinearLayout(this);
-        shz.setOrientation(LinearLayout.VERTICAL);
-        shizukuSection = shz;
-        LinearLayout saved = content;
-        content = shz;
-        header("Game (Shizuku mode)");
-        targetText = note("");
-        button(content, "Choose game", v -> AppPicker.show(this, (pkg, act, label) -> {
-            prefs.setTarget(pkg, act, label);
-            refresh();
-        }));
-        choice("Orientation", new String[] {"Landscape", "Portrait", "Keep current"}, prefs.orientation(),
-                v -> prefs.putInt("orientation", v));
-        toggle("Restart the game when launching (needed if it is already open)", "restartApp",
-                prefs.restartApp());
-        content = saved;
-        content.addView(shz);
-
-        // LSFG
-        header("Lossless Scaling (optional)");
-        dllText = note("");
-        LinearLayout dllRow = row();
-        button(dllRow, "Import Lossless.dll", v -> pickDll());
-        button(dllRow, "Remove", v -> {
-            boolean deleted = new File(getFilesDir(), "lsfg_shaders.bin").delete();
-            if (deleted) Toast.makeText(this, "LSFG shaders removed", Toast.LENGTH_SHORT).show();
+    private void buildLsfg(LinearLayout p) {
+        ui.pageTitle(p, "Lossless Scaling", "Optional: LSFG 3.1 frame generation from your own copy.");
+        LinearLayout c = ui.card(p, R.drawable.ic_nav_lsfg, "Lossless.dll");
+        lsfgStatus = ui.status(c);
+        lsfgProgress = new LinearProgressIndicator(this);
+        lsfgProgress.setIndeterminate(true);
+        lsfgProgress.setVisibility(View.GONE);
+        c.addView(lsfgProgress);
+        ui.body(c, "Pick Lossless.dll from your Lossless Scaling install "
+                + "(Steam: steamapps/common/Lossless Scaling/Lossless.dll). FrameGen reads only the frame "
+                + "generation shaders, converting older Direct3D (DXBC) versions to Vulkan once, keeps them in "
+                + "private storage and deletes its copy of the DLL.");
+        LinearLayout row = ui.buttonRow(c);
+        ui.button(row, "Import Lossless.dll", true, v -> pickDll());
+        ui.button(row, "Remove", false, v -> {
+            if (new File(getFilesDir(), "lsfg_shaders.bin").delete())
+                snack("LSFG shaders removed");
             refresh();
             pushSettings();
         });
-        note("Use the Lossless.dll from your own copy of Lossless Scaling (Steam: "
-                + "steamapps/common/Lossless Scaling/Lossless.dll). FrameGen extracts the shaders into "
-                + "its private storage and deletes its copy of the DLL. Nothing is downloaded or shared.");
 
-        // frame generation settings
-        header("Frame generation");
-        choice("Generator", new String[] {"Auto (LSFG if imported, else built-in)", "LSFG only (falls back if unavailable)",
-                "Built-in only"}, prefs.backend(), v -> prefs.putInt("backend", v));
-        choice("Multiplier", new String[] {"2x", "3x", "4x", "5x", "6x"}, prefs.multiplier() - 2,
-                v -> prefs.putInt("multiplier", v + 2));
-        slider("Capture resolution", 50, 100, prefs.renderScalePercent(), v -> v + "%",
-                v -> prefs.putInt("renderScale", v));
-        note("Lower capture resolution makes everything cheaper. In Shizuku mode it also lowers the game's "
-                + "own render resolution.");
-        toggle("Adaptive: never queue more frames than the display can show", "adaptive", prefs.adaptive());
-        toggle("Show fps overlay", "hud", prefs.showHud());
-
-        header("LSFG");
-        slider("Flow scale", 25, 100, prefs.lsfgFlowPercent(), v -> v + "%", v -> prefs.putInt("lsfgFlow", v));
-        toggle("Performance mode (recommended on phones)", "lsfgPerf", prefs.lsfgPerformance());
-        toggle("FP16 shaders when supported", "fp16", prefs.allowFp16());
-
-        header("Built-in generator");
-        choice("Quality", new String[] {"Fast", "Balanced", "Quality"}, prefs.builtinQuality(),
-                v -> prefs.putInt("builtinQuality", v));
-
-        header("Advanced");
-        toggle("Align presentation to vsync", "vsync", prefs.vsyncAlign());
-        toggle("Swapchain pre-rotation (turn off if the picture is rotated wrongly)", "preRotate",
-                prefs.preRotate());
-        note("FrameGen " + BuildConfig.VERSION_NAME + " - GPL-3.0. LSFG backend ported from lsfg-vk "
-                + "(PancakeTAS and contributors); Lossless Scaling by THS.");
+        LinearLayout info = ui.card(p, R.drawable.ic_nav_about, "Good to know");
+        ui.body(info, "• Nothing is downloaded or shared; the shaders never leave your phone.\n"
+                + "• If your GPU can't run the LSFG shaders, FrameGen says why and uses the built-in "
+                + "generator instead.\n• Performance mode and a lower flow scale are much cheaper.");
     }
 
-    // --- state -----------------------------------------------------------------
+    // --- setup page ---------------------------------------------------------------
 
-    private void refresh() {
-        boolean shizukuMode = prefs.mode() == Prefs.MODE_SHIZUKU;
-        boolean running = CaptureService.isRunning();
-        startButton.setText(running ? "Stop frame generation" : "Start frame generation");
-        shizukuSection.setVisibility(shizukuMode ? View.VISIBLE : View.GONE);
+    private void buildSetup() {
+        if (setupColumn == null) return;
+        LinearLayout p = setupColumn;
+        p.removeAllViews();
+        ui.pageTitle(p, "Setup", "What each mode needs. Everything here is one-time.");
 
-        // validated when imported; a cheap existence check is enough here
-        boolean shaders = new File(getFilesDir(), "lsfg_shaders.bin").isFile();
-        dllText.setText(shaders ? "LSFG shaders imported - LSFG will be used."
-                : "Not imported - the built-in generator will be used.");
-        targetText.setText(prefs.targetPackage().isEmpty() ? "No game selected"
-                : prefs.targetLabel() + " (" + prefs.targetPackage() + ")");
-
-        StringBuilder sb = new StringBuilder();
-        permissionButtons.removeAllViews();
-        boolean notif = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                == PackageManager.PERMISSION_GRANTED;
-        boolean overlay = Settings.canDrawOverlays(this);
         boolean a11y = FgAccessibilityService.isEnabled(this);
+        boolean overlay = Settings.canDrawOverlays(this);
+        boolean notif = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
         boolean shzAvail = ShizukuHelper.available();
         boolean shzGranted = ShizukuHelper.granted();
 
-        if (shizukuMode) {
-            sb.append(shzGranted ? "✔ Shizuku ready\n"
-                    : shzAvail ? "✖ Shizuku needs permission\n"
-                    : "✖ Shizuku is not running (install and start it first)\n");
-            if (shzAvail && !shzGranted) button(permissionButtons, "Grant Shizuku access", v -> ShizukuHelper.request());
+        LinearLayout acc = ui.card(p, R.drawable.ic_nav_setup, "Accessibility overlay");
+        ui.setStatus(ui.status(acc), a11y, a11y ? "On" : "Off (recommended for screen capture)");
+        ui.body(acc, "Lets the overlay cover the game at full opacity while your touches still reach it. "
+                + "FrameGen reads nothing through it.");
+        if (!a11y) {
+            LinearLayout r = ui.buttonRow(acc);
+            if (shzGranted) ui.button(r, "Enable via Shizuku", true, v -> enableA11yViaShizuku());
+            ui.button(r, "Open settings", !shzGranted, v -> openA11ySettings());
+        }
+
+        LinearLayout ov = ui.card(p, R.drawable.ic_nav_library, "Display over other apps");
+        ui.setStatus(ui.status(ov), overlay, overlay ? "Allowed" : "Not allowed");
+        ui.body(ov, "Fallback overlay when accessibility is off (80% opacity, the most Android allows "
+                + "with touch pass-through).");
+        if (!overlay) ui.button(ui.buttonRow(ov), "Allow", true, v -> startActivity(new Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
+
+        LinearLayout shz = ui.card(p, R.drawable.ic_nav_tune, "Shizuku");
+        ui.setStatus(ui.status(shz), shzGranted, shzGranted ? "Ready"
+                : shzAvail ? "Needs permission" : "Not running");
+        ui.body(shz, "Shizuku mode runs the game on a private virtual display: no capture dialog, no overlay, "
+                + "lowest latency. Shizuku can also switch on the accessibility overlay for you.");
+        if (shzAvail && !shzGranted) ui.button(ui.buttonRow(shz), "Grant access", true, v -> ShizukuHelper.request());
+        if (!shzAvail) ui.button(ui.buttonRow(shz), "Get Shizuku", false, v -> openUrl("https://shizuku.rikka.app/"));
+
+        LinearLayout n = ui.card(p, R.drawable.ic_nav_about, "Notifications");
+        ui.setStatus(ui.status(n), notif, notif ? "Allowed" : "Off");
+        ui.body(n, "The pause and stop controls for screen capture mode live in a notification.");
+        if (!notif) ui.button(ui.buttonRow(n), "Allow", true, v -> requestPermissions(
+                new String[] {Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS));
+    }
+
+    // --- about page ----------------------------------------------------------------
+
+    private void buildAbout(LinearLayout p) {
+        ui.pageTitle(p, "About", "FrameGen " + BuildConfig.VERSION_NAME);
+        LinearLayout c = ui.card(p, R.drawable.ic_frames, "FrameGen");
+        ui.body(c, "Frame generation for Android games: LSFG 3.1 from your own Lossless.dll, or a built-in "
+                + "motion-compensated interpolator. One Vulkan device, zero-copy capture, vsync-aligned pacing.");
+        ui.button(ui.buttonRow(c), "Source code", false, v -> openUrl(REPO_URL));
+        LinearLayout cr = ui.card(p, R.drawable.ic_nav_about, "Credits");
+        ui.body(cr, "• lsfg-vk by PancakeTAS and contributors (LSFG backend, GPL-3.0)\n"
+                + "• Lossless Scaling by THS (shaders come from your own copy)\n"
+                + "• DXVK's DXBC compiler by Philip Rebohle and contributors (zlib)\n"
+                + "• LSFG-Android by FrankBarretta (Android port reference)\n"
+                + "• Shizuku by RikkaApps\n\nLicensed under the GNU GPL v3.0.");
+    }
+
+    // --- state ---------------------------------------------------------------------
+
+    private boolean lsfgImported() {
+        return new File(getFilesDir(), "lsfg_shaders.bin").isFile();
+    }
+
+    private void refresh() {
+        if (launchButton == null) return;
+        boolean shizukuMode = prefs.mode() == Prefs.MODE_SHIZUKU;
+        boolean running = CaptureService.isRunning();
+        boolean a11y = FgAccessibilityService.isEnabled(this);
+        boolean overlay = Settings.canDrawOverlays(this);
+        boolean shzGranted = ShizukuHelper.granted();
+
+        launchPanel.setVisibility(currentPage == R.id.nav_library ? View.VISIBLE : View.GONE);
+        if (running) {
+            launchButton.setText(R.string.stop);
+            launchButton.setBackgroundResource(R.drawable.bg_launch_stop);
+            launchButton.setTextColor(getColor(R.color.fg_bad));
+            launchButton.setIconResource(R.drawable.ic_stop);
+            launchButton.setIconTint(ColorStateList.valueOf(getColor(R.color.fg_bad)));
         } else {
-            sb.append(a11y ? "✔ Accessibility overlay on (full opacity, touches pass through)\n"
-                    : "✖ Accessibility overlay off (recommended)\n");
-            sb.append(overlay ? "✔ Display over other apps allowed\n"
-                    : "✖ Display over other apps not allowed\n");
-            if (!a11y) {
-                if (shzGranted) {
-                    button(permissionButtons, "Enable accessibility overlay via Shizuku", v -> enableA11yViaShizuku());
-                }
-                button(permissionButtons, "Open accessibility settings", v -> openA11ySettings());
-            }
-            if (!overlay) {
-                button(permissionButtons, "Allow display over other apps", v -> startActivity(new Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
-            }
-            if (!a11y && !overlay) sb.append("One of the two is required.\n");
+            launchButton.setText(R.string.launch);
+            launchButton.setBackgroundResource(R.drawable.bg_launch);
+            launchButton.setTextColor(getColor(R.color.fg_on_accent));
+            launchButton.setIconResource(R.drawable.ic_play);
+            launchButton.setIconTint(ColorStateList.valueOf(getColor(R.color.fg_on_accent)));
         }
-        sb.append(notif ? "✔ Notifications allowed" : "✖ Notifications off (the Stop control lives there)");
-        if (!notif) {
-            button(permissionButtons, "Allow notifications", v -> requestPermissions(
-                    new String[] {Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS));
+        String gen = generatorName() + " x" + prefs.multiplier();
+        String hint;
+        if (running) {
+            hint = "Frame generation is running (" + gen + ")";
+        } else if (shizukuMode) {
+            hint = shzGranted ? gen + " · game runs on a virtual display" : "Shizuku isn't ready — see Setup";
+        } else if (!a11y && !overlay) {
+            hint = "Needs the accessibility overlay — see Setup";
+        } else {
+            hint = gen + " · choose “A single app” when Android asks";
         }
-        permissionsText.setText(sb.toString());
+        launchHint.setText(hint);
+        headerSubtitle.setText((shizukuMode ? "Shizuku mode" : "Screen capture mode") + " · " + gen);
+
+        statusPills.removeAllViews();
+        addPill(lsfgImported() ? "LSFG ready" : "Built-in", lsfgImported());
+        addPill(shizukuMode ? (shzGranted ? "Shizuku" : "Shizuku off") : (a11y ? "Overlay" : overlay ? "Overlay 80%" : "No overlay"),
+                shizukuMode ? shzGranted : (a11y || overlay));
+        if (running) addPill("Running", true);
+
+        if (lsfgStatus != null && !importing) {
+            boolean imported = lsfgImported();
+            ui.setStatus(lsfgStatus, imported, imported ? "Imported — LSFG is available"
+                    : "Not imported — the built-in generator is used");
+        }
+        if (currentPage == R.id.nav_setup) buildSetup();
+    }
+
+    private void addPill(String text, boolean ok) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        t.setTextColor(getColor(R.color.fg_text));
+        t.setBackgroundResource(R.drawable.bg_pill);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(ui.px(10), ui.px(5), ui.px(12), ui.px(5));
+        Drawable dot = getDrawable(R.drawable.bg_dot);
+        if (dot != null) {
+            dot = dot.mutate();
+            dot.setTint(getColor(ok ? R.color.fg_ok : R.color.fg_warn));
+        }
+        t.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
+        t.setCompoundDrawablePadding(ui.px(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMarginStart(ui.px(6));
+        statusPills.addView(t, lp);
     }
 
     private void pushSettings() {
-        if (CaptureService.isRunning()) {
+        if (CaptureService.isRunning())
             startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_APPLY));
+    }
+
+    private void snack(String msg) {
+        Snackbar.make(root, msg, Snackbar.LENGTH_LONG).show();
+    }
+
+    private void snackWithSetup(String msg) {
+        Snackbar.make(root, msg, Snackbar.LENGTH_LONG).setAction("Setup", v -> go(R.id.nav_setup)).show();
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (RuntimeException e) {
+            snack(url);
         }
     }
 
+    // --- launch ----------------------------------------------------------------------
+
+    private void onLaunch() {
+        if (CaptureService.isRunning()) {
+            startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_STOP));
+            handler.postDelayed(this::refresh, 300);
+            return;
+        }
+        if (prefs.targetPackage().isEmpty() || prefs.targetActivity().isEmpty()) {
+            snack("Pick a game from the library first");
+            go(R.id.nav_library);
+            return;
+        }
+        if (prefs.mode() == Prefs.MODE_SHIZUKU) {
+            if (!ShizukuHelper.granted()) {
+                snackWithSetup("Shizuku isn't ready");
+                return;
+            }
+            startActivity(new Intent(this, VirtualDisplayActivity.class));
+            return;
+        }
+        if (!FgAccessibilityService.isEnabled(this) && !Settings.canDrawOverlays(this)) {
+            snackWithSetup("Turn on the accessibility overlay first");
+            return;
+        }
+        snack("Choose “A single app” and pick " + prefs.targetLabel());
+        MediaProjectionManager mpm = getSystemService(MediaProjectionManager.class);
+        startActivityForResult(mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForUserChoice()),
+                REQ_PROJECTION);
+    }
+
+    private void openTargetApp() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(prefs.targetPackage());
+        if (launch == null) return;
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(launch);
+        } catch (RuntimeException e) {
+            snack("Couldn't open " + prefs.targetLabel());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PROJECTION) {
+            if (resultCode != RESULT_OK || data == null) {
+                snack("Screen capture was not allowed");
+                return;
+            }
+            startForegroundService(new Intent(this, CaptureService.class)
+                    .setAction(CaptureService.ACTION_START)
+                    .putExtra(CaptureService.EXTRA_RESULT_CODE, resultCode)
+                    .putExtra(CaptureService.EXTRA_RESULT_DATA, data));
+            // bring the chosen game to the front once capture is up
+            handler.postDelayed(this::openTargetApp, 700);
+            handler.postDelayed(this::refresh, 500);
+        } else if (requestCode == REQ_DLL && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            importDll(data.getData());
+        }
+    }
+
+    // --- accessibility helpers -----------------------------------------------------------
+
     private void openA11ySettings() {
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("Accessibility overlay")
-                .setMessage("Turn on \"" + getString(R.string.a11y_label) + "\" on the next screen.\n\n"
-                        + "If Android says the setting is restricted (sideloaded app): open App info for "
-                        + "FrameGen, tap the ⋮ menu and choose \"Allow restricted settings\", then try again.")
+                .setMessage("Turn on “" + getString(R.string.a11y_label) + "” on the next screen.\n\n"
+                        + "If Android says the setting is restricted (sideloaded app): open App info, tap "
+                        + "⋮ and choose “Allow restricted settings”, then try again.")
                 .setPositiveButton("Open settings", (d, w) ->
                         startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
                 .setNeutralButton("App info", (d, w) -> startActivity(new Intent(
@@ -398,69 +654,19 @@ public final class MainActivity extends Activity {
     }
 
     private void enableA11yViaShizuku() {
-        Toast.makeText(this, "Enabling via Shizuku...", Toast.LENGTH_SHORT).show();
+        snack("Enabling via Shizuku…");
         ShizukuOneShot.run(this, s -> s.enableAccessibility(
                 FgAccessibilityService.component(this).flattenToString(), getPackageName()),
                 result -> {
-                    Toast.makeText(this, result == null ? "Accessibility overlay enabled" : result,
-                            Toast.LENGTH_LONG).show();
+                    snack(result == null ? "Accessibility overlay enabled" : result);
                     refresh();
                 });
     }
 
-    // --- start / stop ----------------------------------------------------------
-
-    private void onStartStop() {
-        if (CaptureService.isRunning()) {
-            startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_STOP));
-            startButton.postDelayed(this::refresh, 300);
-            return;
-        }
-        if (prefs.mode() == Prefs.MODE_SHIZUKU) {
-            if (!ShizukuHelper.granted()) {
-                Toast.makeText(this, "Shizuku is not ready (see Setup)", Toast.LENGTH_LONG).show();
-                return;
-            }
-            if (prefs.targetPackage().isEmpty() || prefs.targetActivity().isEmpty()) {
-                Toast.makeText(this, "Choose the game first", Toast.LENGTH_LONG).show();
-                return;
-            }
-            startActivity(new Intent(this, VirtualDisplayActivity.class));
-            return;
-        }
-        if (!FgAccessibilityService.isEnabled(this) && !Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Enable the accessibility overlay or allow display over other apps first",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        Toast.makeText(this, "Choose \"A single app\" and pick your game", Toast.LENGTH_LONG).show();
-        MediaProjectionManager mpm = getSystemService(MediaProjectionManager.class);
-        startActivityForResult(mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForUserChoice()),
-                REQ_PROJECTION);
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_PROJECTION) {
-            if (resultCode != RESULT_OK || data == null) {
-                Toast.makeText(this, "Screen capture was not allowed", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            Intent svc = new Intent(this, CaptureService.class)
-                    .setAction(CaptureService.ACTION_START)
-                    .putExtra(CaptureService.EXTRA_RESULT_CODE, resultCode)
-                    .putExtra(CaptureService.EXTRA_RESULT_DATA, data);
-            startForegroundService(svc);
-            startButton.postDelayed(this::refresh, 500);
-        } else if (requestCode == REQ_DLL && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            importDll(data.getData());
-        }
-    }
-
-    // --- Lossless.dll import ----------------------------------------------------
+    // --- Lossless.dll import ----------------------------------------------------------------
 
     private void pickDll() {
+        if (importing) return;
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*");
@@ -468,20 +674,22 @@ public final class MainActivity extends Activity {
     }
 
     private void importDll(Uri uri) {
-        Toast.makeText(this, "Importing Lossless.dll...", Toast.LENGTH_SHORT).show();
+        importing = true;
+        if (lsfgProgress != null) lsfgProgress.setVisibility(View.VISIBLE);
+        if (lsfgStatus != null) ui.setStatus(lsfgStatus, true, "Importing and converting shaders…");
         new Thread(() -> {
             File tmp = new File(getCacheDir(), "Lossless.dll");
             String error;
             try (InputStream in = getContentResolver().openInputStream(uri);
                  OutputStream out = new FileOutputStream(tmp)) {
-                if (in == null) throw new java.io.IOException("cannot open file");
+                if (in == null) throw new IOException("cannot open the file");
                 byte[] buf = new byte[1 << 16];
                 int n;
                 long total = 0;
                 while ((n = in.read(buf)) > 0) {
                     out.write(buf, 0, n);
                     total += n;
-                    if (total > (512L << 20)) throw new java.io.IOException("file is too large");
+                    if (total > (512L << 20)) throw new IOException("file is too large");
                 }
                 out.flush();
                 error = NativeEngine.importDll(this, tmp.getAbsolutePath());
@@ -493,10 +701,12 @@ public final class MainActivity extends Activity {
             }
             final String result = error;
             runOnUiThread(() -> {
+                importing = false;
+                if (lsfgProgress != null) lsfgProgress.setVisibility(View.GONE);
                 if (result == null) {
-                    Toast.makeText(this, "LSFG shaders imported", Toast.LENGTH_LONG).show();
+                    snack("LSFG shaders imported");
                 } else {
-                    new AlertDialog.Builder(this).setTitle("Import failed")
+                    new MaterialAlertDialogBuilder(this).setTitle("Import failed")
                             .setMessage(TextUtils.isEmpty(result) ? "Unknown error" : result)
                             .setPositiveButton(android.R.string.ok, null).show();
                 }

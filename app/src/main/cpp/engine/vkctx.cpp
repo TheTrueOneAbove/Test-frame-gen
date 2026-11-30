@@ -126,6 +126,13 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
     addIf(VK_KHR_MAINTENANCE1_EXTENSION_NAME);
 #endif
     const bool v12 = minor >= 2;
+    // SPIR-V 1.4 on Vulkan 1.1 drivers (needed by translated LSFG shaders)
+    if (!v12 && hasExt(exts, VK_KHR_SPIRV_1_4_EXTENSION_NAME) &&
+        hasExt(exts, VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME)) {
+        addIf(VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME);
+        addIf(VK_KHR_SPIRV_1_4_EXTENSION_NAME);
+        caps.maxSpirv = 0x10400;
+    }
     const bool hasF16Ext = v12 || addIf(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
     const bool hasVmmExt = v12 || addIf(VK_KHR_VULKAN_MEMORY_MODEL_EXTENSION_NAME);
     if (!v12) addIf(VK_KHR_16BIT_STORAGE_EXTENSION_NAME); // core in 1.1, harmless
@@ -154,6 +161,7 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
     VkPhysicalDeviceVulkanMemoryModelFeatures vmmOn{
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES,
         .vulkanMemoryModel = vmm.vulkanMemoryModel,
+        .vulkanMemoryModelDeviceScope = vmm.vulkanMemoryModel ? vmm.vulkanMemoryModelDeviceScope : VK_FALSE,
     };
     VkPhysicalDeviceShaderFloat16Int8Features f16On{
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES,
@@ -197,6 +205,7 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
     caps.pushConstant16 = s16On.storagePushConstant16;
     caps.inputOutput16 = s16On.storageInputOutput16;
     caps.memoryModel = hasVmmExt && vmmOn.vulkanMemoryModel;
+    caps.memoryModelDeviceScope = hasVmmExt && vmmOn.vulkanMemoryModelDeviceScope;
     caps.int64 = f2On.features.shaderInt64;
     caps.float64 = f2On.features.shaderFloat64;
 

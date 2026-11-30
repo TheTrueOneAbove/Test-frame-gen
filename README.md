@@ -12,18 +12,43 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 
 ## ⬇ Download
 
-**[Download FrameGen-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.0.0.apk)**
-(3.5 MB, sha256 `315c25427740b5f44664bd29cc8417eefbd754e4ff49e8200c609ac06ad12cd0`)
+**[Download FrameGen-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.1.0.apk)**
+(13.5 MB, sha256 `ae4cf82cb799f67d3adfcabe0c0ade0890ba5b4e7708f4d6d1b65a148b1b110d`)
 
 Open the link on your phone and install the file. If Android asks, allow
 installs from your browser or file manager. The same file is in this repo at
-[`release/FrameGen-v1.0.0.apk`](release/FrameGen-v1.0.0.apk).
+[`release/FrameGen-v1.1.0.apk`](release/FrameGen-v1.1.0.apk). It is signed
+with the same key as v1.0.0, so it installs over the old version.
 
-> **Testing status:** the APK builds, passes Android lint with 0 errors, and
-> is v2-signed with 16 KB-aligned native code. The built-in interpolator's
-> GPU shaders were run and checked on a desktop Vulkan driver (see
-> [Host test](#host-test)). The app has **not yet been run on a physical
-> Android device**. Please report what you see on yours.
+**New in 1.1.0**
+* **Lossless.dll import works with Direct3D-only DLLs.** Builds of Lossless
+  Scaling that ship only DXBC shaders, with no embedded Vulkan SPIR-V, used to
+  be rejected. Their shaders are now converted to Vulkan once, at import.
+* **New launcher UI:**
+  * Browse your installed games with real icons, search, and a games filter.
+  * Pick a game and press **Launch**.
+  * Tuning, LSFG, Setup and About pages sit on a side rail.
+  * Works in portrait and landscape.
+* **Wider GPU support for LSFG.** If the GPU lacks the Vulkan memory model, or
+  can't write storage images without a declared format, the shaders are
+  rewritten to compatible forms. All variants were checked with `spirv-val`.
+
+> **Testing status:**
+> * The APK builds, passes Android lint with 0 errors, and is v2-signed with
+>   16 KB-aligned native code.
+> * **LSFG was run end to end with a real (DXBC-only) Lossless.dll** on a
+>   desktop Vulkan driver. Its generated frames score **40–41 dB** against the
+>   true in-between frame, versus 30 dB for a 50 % blend.
+> * The built-in interpolator was checked the same way.
+> * The UI was rendered with Robolectric to check the layout.
+> * The app has **not yet been run on a physical Android device**. Please
+>   report what you see on yours.
+
+| Landscape | Portrait |
+|---|---|
+| ![Library, landscape](docs/screenshots/library-landscape.png) | ![Library, portrait](docs/screenshots/library-portrait.png) |
+
+<sub>UI previews rendered with sample apps.</sub>
 
 ## Two ways to run it
 
@@ -35,7 +60,7 @@ installs from your browser or file manager. The same file is in this repo at
 | Bonus | – | Capture resolution also lowers the game's own render resolution |
 
 ### Screen capture mode
-1. Turn on the **FrameGen overlay** accessibility service (Setup section).
+1. Turn on the **FrameGen overlay** accessibility service on the **Setup** page.
    Android only lets touches pass through a full-opacity overlay when it is an
    accessibility overlay.
    * Sideloaded app on Android 13+: if the switch is greyed out, open
@@ -43,24 +68,38 @@ installs from your browser or file manager. The same file is in this repo at
    * If Shizuku is running, use **Enable accessibility overlay via Shizuku** to skip that step.
    * Without accessibility, FrameGen falls back to a normal app overlay at 80 %
      opacity. That is the most Android allows while still passing touches through.
-2. Tap **Start frame generation**. In the Android dialog choose
-   **"A single app"** and pick your game.
+2. In the **Library**, pick your game and tap **Launch**. In the Android
+   dialog, choose **"A single app"** and pick the same game.
    * Do **not** choose "Entire screen". FrameGen would capture its own overlay.
 3. Stop or pause frame generation from the notification.
 
 ### Shizuku mode
-1. Install and start Shizuku, then tap **Grant Shizuku access**.
-2. **Choose game**, pick an orientation, and tap **Start**.
+1. Install and start Shizuku, then tap **Grant access** on the **Setup** page.
+2. Switch the launch panel to **Shizuku**, pick your game in the **Library**
+   and tap **Launch**. Orientation is set on the **Tuning** page.
 3. Use the **⋮** button for pause, Back, and stop. Stopping moves the game back
    to the normal screen.
 
 ## Lossless Scaling (optional)
-Tap **Import Lossless.dll** and select `Lossless.dll` from your own Steam copy
-(`steamapps/common/Lossless Scaling/Lossless.dll`).
+On the **LSFG** page, tap **Import Lossless.dll** and select `Lossless.dll`
+from your own Steam copy (`steamapps/common/Lossless Scaling/Lossless.dll`).
 
-FrameGen reads only the frame-generation SPIR-V shaders from it, stores them in
-app-private storage, and deletes its copy of the DLL. Nothing is downloaded,
-bundled, or uploaded. LSFG runs with:
+FrameGen reads only the frame-generation shaders from it:
+* **Newer DLLs** embed Vulkan SPIR-V, which is used directly.
+* **Older or other builds** ship only Direct3D bytecode (DXBC). That is
+  translated once with DXVK's DXBC compiler, the same translator lsfg-vk 1.0
+  used. Every translated shader is checked against the descriptor layout
+  LSFG binds.
+
+The shaders are stored in app-private storage and FrameGen deletes its copy of
+the DLL. Nothing is downloaded, bundled, or uploaded.
+
+**GPU requirements for LSFG:**
+* Android Vulkan 1.2, or Vulkan 1.1 with `VK_KHR_spirv_1_4`.
+* If the GPU lacks `vulkanMemoryModel` or format-less storage writes, the
+  shaders are rewritten to compatible forms automatically.
+
+LSFG runs with:
 * **Multiplier** 2x–6x.
 * **Flow scale**: lower is faster.
 * **Performance mode**: recommended on phones.
@@ -118,9 +157,10 @@ Source layout:
 ```
 app/src/main/java/...     UI, capture service, overlay, accessibility, Shizuku service
 app/src/main/cpp/engine/  Vulkan engine (capture, interpolator, presenter, pacing)
-app/src/main/cpp/lsfg/    lsfg-vk backend port (GPL-3.0)
+app/src/main/cpp/lsfg/    lsfg-vk backend port (GPL-3.0) + DXBC import
+app/src/main/cpp/thirdparty/dxbc/  DXVK's DXBC -> SPIR-V compiler (zlib)
 app/src/main/cpp/shaders/ GLSL for the built-in generator (compiled into generated/)
-tools/                    shader compiler script, host test
+tools/                    shader compiler script, host tests (interpolator + LSFG)
 ```
 
 ## Building
@@ -138,26 +178,48 @@ After editing a shader, regenerate the embedded SPIR-V:
 tools/compile_shaders.sh $ANDROID_HOME/ndk/28.2.13676358/shader-tools/linux-x86_64/glslc
 ```
 
-### Host test
-`tools/host_test` runs the built-in generator's real compute and warp shaders
-on a desktop Vulkan driver, such as Mesa's lavapipe. It uses synthetic scenes
-where a textured square and the background move at known speeds, and checks:
+### Host tests
+`tools/host_test` runs the app's real GPU code on a desktop Vulkan driver, such
+as Mesa's lavapipe. It uses synthetic scenes where a textured square and the
+background move at known speeds.
+
+**`interp_test`** checks the built-in generator:
 * the recovered motion vectors;
 * PSNR of the generated frame against the analytic ground truth, compared
   with a 50 % blend and with repeating the frame;
 * bit-exact real-frame blits and the pre-rotation mapping.
-
-Latest results:
 
 | Scene | Motion vector (true) | Generated | 50 % blend | Repeat frame |
 |---|---|---|---|---|
 | Square 20 px/frame | 19.9, 5.9 (20, 6) | **36.3 dB** | 29.6 dB | 27.3 dB |
 | Square 36 px/frame | 36.0, −10.3 (36, −10) | **30.7 dB** | 27.7 dB | 25.5 dB |
 
+**`lsfg_test <Lossless.dll>`** checks the LSFG path:
+* imports the DLL, including DXBC translation when needed;
+* builds every LSFG pipeline and runs real frame generation, scored the same way.
+
+With a DXBC-only Lossless.dll, performance and quality modes reach
+**40–41 dB** (blend: 30.4 dB).
+
+Environment switches simulate weaker GPUs and dump the prepared shaders for
+`spirv-val`:
+* `FG_NO_VMM=1`: no Vulkan memory model.
+* `FG_NO_WRITE_NO_FORMAT=1`: no format-less storage writes.
+* `FG_MAX_SPIRV=10400`: SPIR-V 1.4 maximum.
+* `FG_DUMP_PREPARED=dir`: dump the prepared shaders.
+
+All of these pass.
+
 ```sh
-VULKAN_INCLUDE=$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include \
-VK_ICD_FILENAMES=/path/to/lvp_icd.json tools/host_test/run.sh
+cmake -S tools/host_test -B /tmp/fg-host -G Ninja \
+  -DVULKAN_INCLUDE=$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include
+cmake --build /tmp/fg-host
+VK_ICD_FILENAMES=/path/to/lvp_icd.json /tmp/fg-host/interp_test
+VK_ICD_FILENAMES=/path/to/lvp_icd.json /tmp/fg-host/lsfg_test /path/to/Lossless.dll
 ```
+
+**UI preview:** `./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest*'`
+renders every page in portrait and landscape to `app/build/screens/`.
 
 ## Platform limits
 * Android does not let one app hook another app's Vulkan swapchain, so frames
@@ -174,6 +236,10 @@ VK_ICD_FILENAMES=/path/to/lvp_icd.json tools/host_test/run.sh
   its 2.0 backend (GPL-3.0).
 * **Lossless Scaling** by THS: the LSFG shaders come from the user's own copy;
   none are distributed here.
+* **DXVK's DXBC compiler** by Philip Rebohle and contributors (zlib license),
+  vendored unmodified in `app/src/main/cpp/thirdparty/dxbc`. The snapshot comes
+  from the GameNative/dxbc mirror of the PancakeTAS/dxbc extraction that
+  lsfg-vk 1.0 used.
 * **LSFG-Android** by FrankBarretta: the reference Android port that this
   project's design builds on (Android patches for lsfg-vk, and the
   accessibility-overlay approach).
@@ -182,4 +248,5 @@ VK_ICD_FILENAMES=/path/to/lvp_icd.json tools/host_test/run.sh
   **scrcpy** (Genymobile).
 
 FrameGen is licensed under the **GNU GPL v3.0** ([LICENSE](LICENSE)). The
-`app/src/main/cpp/lsfg/` subtree keeps lsfg-vk's own license file.
+`app/src/main/cpp/lsfg/` subtree keeps lsfg-vk's own license file, and
+`app/src/main/cpp/thirdparty/dxbc/` keeps DXVK's zlib license.
