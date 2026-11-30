@@ -1,0 +1,17 @@
+#version 450
+// 2x2 average downsample of a luma level.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D uSrc;
+layout(set = 0, binding = 1, rgba8) uniform writeonly image2D uDst;
+layout(push_constant) uniform PC {
+    ivec2 srcSize;
+    ivec2 dstSize;
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= pc.dstSize.x || p.y >= pc.dstSize.y) return;
+    // centre of the 2x2 source block: one bilinear fetch averages it
+    vec2 uv = (vec2(p) * 2.0 + 1.0) / vec2(pc.srcSize);
+    imageStore(uDst, p, vec4(textureLod(uSrc, uv, 0.0).r, 0.0, 0.0, 1.0));
+}

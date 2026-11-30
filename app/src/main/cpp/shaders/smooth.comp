@@ -1,0 +1,37 @@
+#version 450
+// 3x3 vector median of the finest flow level (removes isolated outliers while
+// keeping motion edges sharp).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, rgba16f) uniform readonly image2D uIn;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D uOut;
+layout(push_constant) uniform PC {
+    ivec2 size;
+} pc;
+
+void main() {
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= pc.size.x || id.y >= pc.size.y) return;
+    vec2 v[9];
+    int k = 0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            ivec2 q = clamp(id + ivec2(i, j), ivec2(0), pc.size - 1);
+            v[k++] = imageLoad(uIn, q).xy;
+        }
+    }
+    int best = 4;
+    float bestD = 1e30;
+    for (int a = 0; a < 9; a++) {
+        float d = 0.0;
+        for (int b = 0; b < 9; b++) {
+            vec2 e = abs(v[a] - v[b]);
+            d += e.x + e.y;
+        }
+        if (d < bestD) {
+            bestD = d;
+            best = a;
+        }
+    }
+    float cost = imageLoad(uIn, id).z;
+    imageStore(uOut, id, vec4(v[best], cost, 1.0));
+}
