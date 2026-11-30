@@ -1,40 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- portrait: rail + page, launch panel docked at the bottom -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- portrait: header / [rail + assistant | page + launch panel] -->
+<io.github.thetrueoneabove.framegen.GlassHost xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/root"
+    android:id="@+id/host"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical">
-
-    <include layout="@layout/view_header" />
+    android:layout_height="match_parent">
 
     <LinearLayout
+        android:id="@+id/root"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <com.google.android.material.navigationrail.NavigationRailView
-            android:id="@+id/nav_rail"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:background="@android:color/transparent"
-            app:labelVisibilityMode="labeled"
-            app:menu="@menu/nav_rail"
-            app:menuGravity="center" />
+        <include layout="@layout/view_header" />
 
-        <FrameLayout
-            android:id="@+id/page_container"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:paddingEnd="12dp" />
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <include layout="@layout/view_rail_column" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:paddingEnd="16dp">
+
+                <FrameLayout
+                    android:id="@+id/page_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <include
+                    layout="@layout/view_launch_panel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginBottom="16dp" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 
-    <include
-        layout="@layout/view_launch_panel"
+    <FrameLayout
+        android:id="@+id/overlay"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_margin="12dp" />
-</LinearLayout>
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+</io.github.thetrueoneabove.framegen.GlassHost>

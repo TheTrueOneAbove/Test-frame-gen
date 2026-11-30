@@ -3,7 +3,9 @@ package io.github.thetrueoneabove.framegen;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -13,12 +15,17 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.core.widget.ImageViewCompat;
+
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
 
-/** Builders for the card-based settings pages (keeps the look consistent). */
+/**
+ * Builders for the settings pages: grouped glass lists with consistent rows, the way platform
+ * settings screens are laid out (section label, group of rows with hairline dividers, footnote).
+ */
 final class UiKit {
     interface IntListener {
         void onValue(int value);
@@ -44,158 +51,195 @@ final class UiKit {
         return ctx.getColor(res);
     }
 
-    /** Scrollable page with a vertical column. */
+    private int attrRes(int attr) {
+        TypedValue tv = new TypedValue();
+        ctx.getTheme().resolveAttribute(attr, tv, true);
+        return tv.resourceId;
+    }
+
+    /** Scrollable page; returns its column. */
     LinearLayout page(ViewGroup container) {
         ScrollView scroll = new ScrollView(ctx);
         scroll.setClipToPadding(false);
-        scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
-        scroll.setPadding(0, 0, px(8), px(16));
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        scroll.setPadding(0, px(4), 0, px(24));
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(col);
+        scroll.addView(col, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         container.addView(scroll, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         return col;
     }
 
-    TextView pageTitle(LinearLayout parent, String title, String subtitle) {
-        TextView t = new TextView(ctx);
-        t.setText(title);
-        t.setTextAppearance(R.style.FgTitle);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+    void pageHeader(LinearLayout parent, String title, String subtitle) {
+        TextView t = text(title, R.style.FgDisplay);
         parent.addView(t);
-        TextView s = body(parent, subtitle);
-        s.setPadding(0, px(2), 0, px(10));
-        return s;
+        if (subtitle != null) {
+            TextView s = text(subtitle, R.style.FgBody);
+            s.setPadding(0, px(4), 0, 0);
+            parent.addView(s);
+        }
+        View gap = new View(ctx);
+        parent.addView(gap, new LinearLayout.LayoutParams(1, px(8)));
     }
 
-    /** A rounded card; returns its inner column. */
-    LinearLayout card(LinearLayout parent, int iconRes, String title) {
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(px(18), px(16), px(18), px(16));
-        col.setBackground(Glass.panel(ctx, 24));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = px(12);
-        parent.addView(col, lp);
+    TextView text(String s, int style) {
+        TextView t = new TextView(ctx);
+        t.setTextAppearance(style);
+        t.setText(s);
+        return t;
+    }
+
+    /** Section label followed by a glass group; rows go into the returned group. */
+    LinearLayout section(LinearLayout parent, String title) {
         if (title != null) {
-            LinearLayout head = new LinearLayout(ctx);
-            head.setOrientation(LinearLayout.HORIZONTAL);
-            head.setGravity(Gravity.CENTER_VERTICAL);
-            head.setPadding(0, 0, 0, px(6));
-            if (iconRes != 0) {
-                ImageView icon = new ImageView(ctx);
-                icon.setImageResource(iconRes);
-                icon.setImageTintList(ColorStateList.valueOf(color(R.color.fg_accent)));
-                icon.setBackgroundResource(R.drawable.bg_icon_badge);
-                icon.setPadding(px(6), px(6), px(6), px(6));
-                head.addView(icon, new LinearLayout.LayoutParams(px(32), px(32)));
-            }
-            TextView t = new TextView(ctx);
-            t.setText(title);
-            t.setTextAppearance(R.style.FgCardTitle);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            tlp.setMarginStart(iconRes != 0 ? px(12) : 0);
-            head.addView(t, tlp);
-            col.addView(head);
+            TextView label = text(title, R.style.FgLabel);
+            label.setPadding(px(4), px(18), px(4), px(8));
+            parent.addView(label);
         }
-        return col;
+        LinearLayout group = new LinearLayout(ctx);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setBackground(Glass.panel(ctx, 22));
+        group.setClipToOutline(true);
+        GradientDrawable line = new GradientDrawable();
+        line.setColor(color(R.color.fg_divider));
+        line.setSize(1, Math.max(1, px(0.75f)));
+        group.setDividerDrawable(new InsetDrawable(line, px(16), 0, 0, 0));
+        group.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        parent.addView(group, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return group;
     }
 
-    TextView body(LinearLayout parent, String text) {
-        TextView t = new TextView(ctx);
-        t.setText(text);
-        t.setTextAppearance(R.style.FgBody);
+    /** Small explanatory text under a group. */
+    TextView footnote(LinearLayout parent, String text) {
+        TextView t = text(text, R.style.FgCaption);
+        t.setPadding(px(4), px(8), px(4), 0);
         parent.addView(t);
         return t;
     }
 
-    TextView label(LinearLayout parent, String text) {
-        TextView t = new TextView(ctx);
-        t.setText(text);
-        t.setTextAppearance(R.style.FgLabel);
-        t.setPadding(0, px(10), 0, px(4));
-        parent.addView(t);
+    /** Free text inside a group. */
+    TextView paragraph(LinearLayout group, String text) {
+        TextView t = text(text, R.style.FgBody);
+        t.setPadding(px(16), px(14), px(16), px(14));
+        group.addView(t);
         return t;
     }
 
-    /** Status line with a coloured dot. */
-    TextView status(LinearLayout parent) {
-        TextView t = new TextView(ctx);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setCompoundDrawablePadding(px(8));
-        t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(0, px(4), 0, px(4));
-        parent.addView(t);
-        return t;
-    }
+    /** Handle for a standard row so pages can update it in place. */
+    static final class Row {
+        final LinearLayout view;
+        final ImageView icon;
+        final TextView title;
+        final TextView subtitle;
+        final LinearLayout trailing;
 
-    void setStatus(TextView t, boolean ok, String text) {
-        int c = color(ok ? R.color.fg_ok : R.color.fg_warn);
-        t.setText(text);
-        t.setTextColor(c);
-        android.graphics.drawable.Drawable dot = ctx.getDrawable(R.drawable.bg_dot);
-        if (dot != null) {
-            dot = dot.mutate();
-            dot.setTint(c);
+        Row(LinearLayout view, ImageView icon, TextView title, TextView subtitle, LinearLayout trailing) {
+            this.view = view;
+            this.icon = icon;
+            this.title = title;
+            this.subtitle = subtitle;
+            this.trailing = trailing;
         }
-        t.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
+
+        void setSubtitle(CharSequence s) {
+            subtitle.setText(s);
+            subtitle.setVisibility(TextUtils.isEmpty(s) ? View.GONE : View.VISIBLE);
+        }
     }
 
-    MaterialSwitch toggle(LinearLayout parent, String title, String subtitle, boolean value, BoolListener l) {
+    /** Icon (optional) | title + subtitle | trailing slot. */
+    Row row(LinearLayout group, int iconRes, String title, String subtitle, View.OnClickListener click) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, px(6), 0, px(6));
+        row.setMinimumHeight(px(56));
+        row.setPadding(px(16), px(12), px(12), px(12));
+        ImageView icon = new ImageView(ctx);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(px(22), px(22));
+        ilp.setMarginEnd(px(14));
+        row.addView(icon, ilp);
+        if (iconRes != 0) {
+            icon.setImageResource(iconRes);
+            tint(icon, R.color.fg_text_2);
+        } else {
+            icon.setVisibility(View.GONE);
+        }
         LinearLayout texts = new LinearLayout(ctx);
         texts.setOrientation(LinearLayout.VERTICAL);
-        TextView t = new TextView(ctx);
-        t.setText(title);
-        t.setTextColor(color(R.color.fg_text));
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        TextView t = text(title, R.style.FgRowTitle);
         texts.addView(t);
-        if (subtitle != null) {
-            TextView s = new TextView(ctx);
-            s.setText(subtitle);
-            s.setTextAppearance(R.style.FgBody);
-            s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            texts.addView(s);
-        }
+        TextView s = text(subtitle, R.style.FgBody);
+        s.setPadding(0, px(2), 0, 0);
+        if (TextUtils.isEmpty(subtitle)) s.setVisibility(View.GONE);
+        texts.addView(s);
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout trailing = new LinearLayout(ctx);
+        trailing.setOrientation(LinearLayout.HORIZONTAL);
+        trailing.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.setMarginStart(px(10));
+        row.addView(trailing, tlp);
+        if (click != null) {
+            row.setForeground(ctx.getDrawable(attrRes(android.R.attr.selectableItemBackground)));
+            row.setOnClickListener(click);
+        }
+        group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return new Row(row, icon, t, s, trailing);
+    }
+
+    void tint(ImageView v, int colorRes) {
+        ImageViewCompat.setImageTintList(v, ColorStateList.valueOf(color(colorRes)));
+    }
+
+    ImageView chevron() {
+        ImageView c = new ImageView(ctx);
+        c.setImageResource(R.drawable.ic_chevron_right);
+        tint(c, R.color.fg_text_3);
+        c.setLayoutParams(new LinearLayout.LayoutParams(px(20), px(20)));
+        return c;
+    }
+
+    MaterialSwitch toggle(LinearLayout group, String title, String subtitle, boolean value, BoolListener l) {
         MaterialSwitch sw = new MaterialSwitch(ctx);
+        Row r = row(group, 0, title, subtitle, null);
+        r.view.setForeground(ctx.getDrawable(attrRes(android.R.attr.selectableItemBackground)));
+        r.view.setOnClickListener(v -> sw.toggle());
         sw.setChecked(value);
         sw.setOnCheckedChangeListener((b, checked) -> l.onValue(checked));
-        row.addView(sw);
-        row.setOnClickListener(v -> sw.toggle());
-        parent.addView(row);
+        r.trailing.addView(sw);
         return sw;
     }
 
-    /** Labelled slider with a live value read-out. */
-    Slider slider(LinearLayout parent, String title, int from, int to, int step, int value,
+    /** Title + live value on one line, slider underneath, optional caption. */
+    Slider slider(LinearLayout group, String title, String caption, int from, int to, int step, int value,
                   java.util.function.IntFunction<String> fmt, IntListener l) {
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, px(8), 0, 0);
-        TextView t = new TextView(ctx);
-        t.setText(title);
-        t.setTextColor(color(R.color.fg_text));
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView v = new TextView(ctx);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(16), px(14), px(16), px(8));
+        LinearLayout head = new LinearLayout(ctx);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(text(title, R.style.FgRowTitle),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView v = text(fmt.apply(value), R.style.FgRowTitle);
         v.setTextColor(color(R.color.fg_accent));
-        v.setTypeface(Typeface.DEFAULT_BOLD);
-        v.setText(fmt.apply(value));
-        row.addView(v);
-        parent.addView(row);
+        v.setFontFeatureSettings("tnum");
+        head.addView(v);
+        box.addView(head);
         Slider s = new Slider(ctx);
         s.setValueFrom(from);
         s.setValueTo(to);
         s.setStepSize(step);
-        s.setValue(Math.max(from, Math.min(to, value - ((value - from) % step))));
-        s.setLabelFormatter(x -> fmt.apply(Math.round(x)));
+        int clamped = Math.max(from, Math.min(to, value));
+        s.setValue(clamped - ((clamped - from) % step));
+        s.setLabelBehavior(com.google.android.material.slider.LabelFormatter.LABEL_GONE);
+        s.setTickVisible(false);
         s.addOnChangeListener((sl, x, fromUser) -> v.setText(fmt.apply(Math.round(x))));
         s.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
             @Override
@@ -206,14 +250,36 @@ final class UiKit {
                 l.onValue(Math.round(slider.getValue()));
             }
         });
-        parent.addView(s);
+        box.addView(s, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (caption != null) {
+            TextView c = text(caption, R.style.FgCaption);
+            c.setPadding(0, 0, 0, px(6));
+            box.addView(c);
+        }
+        group.addView(box);
         return s;
     }
 
-    /** Segmented single-choice buttons. */
-    MaterialButtonToggleGroup segmented(LinearLayout parent, String title, String[] items, int selected,
+    /** Segmented single choice with a title line. */
+    MaterialButtonToggleGroup segmented(LinearLayout group, String title, String[] items, int selected,
                                         IntListener l) {
-        if (title != null) label(parent, title);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(16), px(14), px(16), px(14));
+        if (title != null) {
+            TextView t = text(title, R.style.FgRowTitle);
+            t.setPadding(0, 0, 0, px(10));
+            box.addView(t);
+        }
+        MaterialButtonToggleGroup g = toggleGroup(items, selected, l);
+        box.addView(g, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        group.addView(box);
+        return g;
+    }
+
+    MaterialButtonToggleGroup toggleGroup(String[] items, int selected, IntListener l) {
         MaterialButtonToggleGroup g = new MaterialButtonToggleGroup(ctx);
         g.setSingleSelection(true);
         g.setSelectionRequired(true);
@@ -223,39 +289,78 @@ final class UiKit {
             b.setId(View.generateViewId());
             ids[i] = b.getId();
             b.setText(items[i]);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            b.setAllCaps(false);
-            g.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            b.setMaxLines(1);
+            b.setEllipsize(TextUtils.TruncateAt.END);
+            b.setPadding(px(6), 0, px(6), 0);
+            g.addView(b, new LinearLayout.LayoutParams(0, px(42), 1));
         }
         g.check(ids[Math.max(0, Math.min(items.length - 1, selected))]);
         g.addOnButtonCheckedListener((group, id, checked) -> {
             if (!checked) return;
             for (int i = 0; i < ids.length; i++) if (ids[i] == id) l.onValue(i);
         });
-        parent.addView(g, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
         return g;
     }
 
-    MaterialButton button(LinearLayout parent, String text, boolean filled, View.OnClickListener l) {
-        MaterialButton b = filled
-                ? new MaterialButton(ctx)
+    static void select(MaterialButtonToggleGroup g, int index) {
+        if (index >= 0 && index < g.getChildCount()) g.check(g.getChildAt(index).getId());
+    }
+
+    /** Compact tonal button (for row trailing slots and button rows). */
+    MaterialButton button(String text, boolean primary, View.OnClickListener l) {
+        MaterialButton b = primary
+                ? new MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonStyle)
                 : new MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
         b.setText(text);
         b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setMinHeight(px(38));
+        b.setMinimumHeight(px(38));
+        b.setInsetTop(0);
+        b.setInsetBottom(0);
+        b.setPadding(px(16), 0, px(16), 0);
         b.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginEnd(px(8));
-        parent.addView(b, lp);
         return b;
     }
 
-    LinearLayout buttonRow(LinearLayout parent) {
+    /** A row of buttons inside a group. */
+    LinearLayout buttonRow(LinearLayout group) {
         LinearLayout r = new LinearLayout(ctx);
         r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setPadding(0, px(8), 0, 0);
-        parent.addView(r);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(px(16), px(12), px(16), px(14));
+        group.addView(r);
         return r;
+    }
+
+    void addButton(LinearLayout row, MaterialButton b) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                px(38));
+        if (row.getChildCount() > 0) lp.setMarginStart(px(8));
+        row.addView(b, lp);
+    }
+
+    /** Small rounded label, e.g. "Recommended". */
+    TextView badge(String text, int colorRes) {
+        TextView t = new TextView(ctx);
+        t.setText(text);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        int c = color(colorRes);
+        t.setTextColor(c);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(px(10));
+        bg.setColor((c & 0x00FFFFFF) | 0x24000000);
+        t.setBackground(bg);
+        t.setPadding(px(8), px(3), px(8), px(3));
+        return t;
+    }
+
+    /** Leading status glyph for checklists. */
+    void setStatusIcon(ImageView icon, boolean ok) {
+        icon.setVisibility(View.VISIBLE);
+        icon.setImageResource(ok ? R.drawable.ic_check_circle : R.drawable.ic_error);
+        tint(icon, ok ? R.color.fg_ok : R.color.fg_warn);
     }
 }

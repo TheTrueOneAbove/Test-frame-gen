@@ -7,6 +7,8 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Insets;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.TransitionDrawable;
 import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
@@ -17,16 +19,20 @@ import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
-import android.util.TypedValue;
-import android.view.Gravity;
+import android.view.Display;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.widget.ImageViewCompat;
 import androidx.recyclerview.widget.GridLayoutManager;
@@ -34,126 +40,199 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
-import com.google.android.material.chip.Chip;
-import com.google.android.material.chip.ChipDrawable;
-import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.navigationrail.NavigationRailView;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.snackbar.Snackbar;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import rikka.shizuku.Shizuku;
 
-/** Launcher-style home: app library, launch panel and settings pages. */
-public final class MainActivity extends AppCompatActivity {
+/** Home screen: app library, launch panel, settings pages and the assistant. */
+public final class MainActivity extends AppCompatActivity implements AiTools.Host {
     private static final int REQ_PROJECTION = 1;
     private static final int REQ_DLL = 2;
     private static final int REQ_NOTIFICATIONS = 3;
     private static final String REPO_URL = "https://github.com/TheTrueOneAbove/Test-frame-gen";
+    private static final String[] MULTIPLIERS = {"2×", "3×", "4×", "5×", "6×"};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Prefs prefs;
     private UiKit ui;
+    private GlassHost host;
     private View root;
     private FrameLayout pageContainer;
     private NavigationRailView rail;
     private final Map<Integer, View> pages = new HashMap<>();
     private int currentPage = R.id.nav_library;
+    private Glass.LiquidBackground background;
+    private AssistantPanel assistant;
+    private boolean syncing;
+
+    // header
+    private TextView headerStatus;
 
     // launch panel
-    private View launchPanel;
     private ImageView selIcon;
     private TextView selName;
     private TextView selDetail;
     private MaterialButton launchButton;
+    private Boolean launchShowsStop;
     private TextView launchHint;
     private MaterialButtonToggleGroup modeGroup;
-    private ChipGroup multiplierChips;
-    private TextView headerSubtitle;
-    private LinearLayout statusPills;
+    private MaterialButtonToggleGroup multiplierGroup;
 
     // library
+    private List<AppLibrary.App> apps;
     private AppLibrary.Adapter adapter;
     private TextView libraryCount;
     private TextView libraryEmpty;
-    private Chip gamesChip;
-    private boolean libraryLoaded;
+    private MaterialButtonToggleGroup filterGroup;
 
     // LSFG page
-    private TextView lsfgStatus;
+    private UiKit.Row lsfgRow;
     private LinearProgressIndicator lsfgProgress;
+    private MaterialButton lsfgRemove;
     private boolean importing;
 
     // setup page
-    private LinearLayout setupColumn;
+    private UiKit.Row a11yRow, overlayRow, notifRow, shizukuRow;
 
-    // appearance / presets
-    private Glass.LiquidBackground background;
-    private final java.util.List<View> presetRows = new java.util.ArrayList<>();
-    private boolean presetJustApplied;
+    // tuning page
+    private final List<View> presetRows = new ArrayList<>();
 
     private final Shizuku.OnRequestPermissionResultListener shizukuListener =
             (code, result) -> runOnUiThread(this::refresh);
     private final Shizuku.OnBinderReceivedListener binderListener = () -> runOnUiThread(this::refresh);
     private final Shizuku.OnBinderDeadListener binderDeadListener = () -> runOnUiThread(this::refresh);
 
+    private final OnBackPressedCallback closeAssistant = new OnBackPressedCallback(false) {
+        @Override
+        public void handleOnBackPressed() {
+            setEnabled(false);
+            if (assistant != null && assistant.isOpen()) {
+                assistant.close();
+            } else {
+                // closed some other way (X, scrim): let Back do its normal job
+                getOnBackPressedDispatcher().onBackPressed();
+            }
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         prefs = new Prefs(this);
         if (prefs.theme() == Prefs.THEME_AMOLED) setTheme(R.style.AppTheme_Amoled);
         super.onCreate(savedInstanceState);
-        presetJustApplied = prefs.applyDefaultPresetOnce();
+        boolean presetJustApplied = prefs.applyDefaultPresetOnce();
         ui = new UiKit(this);
         setContentView(R.layout.activity_main);
 
+        host = findViewById(R.id.host);
         root = findViewById(R.id.root);
         background = new Glass.LiquidBackground(this);
-        root.setBackground(background);
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return WindowInsets.CONSUMED;
-        });
+        host.setBackdrop(background);
 
-        headerSubtitle = findViewById(R.id.header_subtitle);
-        statusPills = findViewById(R.id.status_pills);
+        FrameLayout overlay = findViewById(R.id.overlay);
+        assistant = new AssistantPanel(this, overlay, this);
+        getOnBackPressedDispatcher().addCallback(this, closeAssistant);
+        setupInsets(overlay);
+
+        setupHeader();
         pageContainer = findViewById(R.id.page_container);
         rail = findViewById(R.id.nav_rail);
         rail.setOnItemSelectedListener(item -> {
-            showPage(item.getItemId());
+            showPage(item.getItemId(), true);
             return true;
         });
+        rail.setOnItemReselectedListener(item -> scrollPageToTop(item.getItemId()));
+
+        View aiButton = findViewById(R.id.btn_ai);
+        aiButton.setBackground(Glass.panel(this, 28, Glass.Style.ORB));
+        aiButton.setClipToOutline(true);
+        aiButton.setForeground(rippleDrawable());
+        Glass.pressable(aiButton);
+        aiButton.setOnClickListener(v -> openAssistant(true));
+        aiButton.setTooltipText(getString(R.string.assistant));
 
         setupLaunchPanel();
-        if (savedInstanceState != null)
-            currentPage = savedInstanceState.getInt("page", R.id.nav_library);
+        loadApps();
+        if (savedInstanceState != null) currentPage = savedInstanceState.getInt("page", R.id.nav_library);
+        showPage(currentPage, false);
         rail.setSelectedItemId(currentPage);
-        showPage(currentPage);
+        if (savedInstanceState != null && savedInstanceState.getBoolean("assistant", false)) {
+            root.post(() -> openAssistant(false));
+        }
 
         if (presetJustApplied) {
-            root.post(() -> snack("Applied optimized settings: "
-                    + Prefs.PRESET_NAMES[Math.max(0, prefs.preset())]));
+            root.post(() -> snack("Applied optimized settings: " + Prefs.PRESET_NAMES[Math.max(0, prefs.preset())]));
         }
 
         Shizuku.addRequestPermissionResultListener(shizukuListener);
         Shizuku.addBinderReceivedListenerSticky(binderListener);
         Shizuku.addBinderDeadListener(binderDeadListener);
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && !prefs.raw().getBoolean("notifAsked", false)) {
+            prefs.putBool("notifAsked", true);
             requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+        }
+    }
+
+    private void setupInsets(FrameLayout overlay) {
+        int[] bars = new int[4];
+        host.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets b = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            bars[0] = b.left;
+            bars[1] = b.top;
+            bars[2] = b.right;
+            bars[3] = b.bottom;
+            root.setPadding(b.left, b.top, b.right, b.bottom);
+            assistant.setInsets(b.left, b.top, b.right, Math.max(b.bottom, ime.bottom));
+            return WindowInsets.CONSUMED;
+        });
+        // follow the keyboard frame by frame while it slides in and out
+        overlay.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+                WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+            @NonNull
+            @Override
+            public WindowInsets onProgress(@NonNull WindowInsets insets,
+                                           @NonNull List<WindowInsetsAnimation> running) {
+                int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                assistant.setInsets(bars[0], bars[1], bars[2], Math.max(bars[3], ime));
+                return insets;
+            }
+        });
+    }
+
+    private Drawable rippleDrawable() {
+        android.util.TypedValue tv = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
+        return getDrawable(tv.resourceId);
+    }
+
+    private void openAssistant(boolean animate) {
+        assistant.open(animate);
+        closeAssistant.setEnabled(true);
     }
 
     @Override
-    protected void onSaveInstanceState(Bundle out) {
+    protected void onSaveInstanceState(@NonNull Bundle out) {
         super.onSaveInstanceState(out);
         out.putInt("page", currentPage);
+        out.putBoolean("assistant", assistant != null && assistant.isOpen());
     }
 
     @Override
@@ -162,6 +241,8 @@ public final class MainActivity extends AppCompatActivity {
         Shizuku.removeBinderReceivedListener(binderListener);
         Shizuku.removeBinderDeadListener(binderDeadListener);
         handler.removeCallbacksAndMessages(null);
+        if (assistant != null) assistant.destroy();
+        background.stop();
         super.onDestroy();
     }
 
@@ -178,9 +259,24 @@ public final class MainActivity extends AppCompatActivity {
         super.onPause();
     }
 
-    // --- navigation ------------------------------------------------------------
+    // --- header -------------------------------------------------------------------------------
 
-    private void showPage(int id) {
+    private void setupHeader() {
+        ImageView mark = findViewById(R.id.header_mark);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[] {getColor(R.color.fg_accent), getColor(R.color.fg_accent_2)});
+        g.setCornerRadius(ui.px(10));
+        mark.setBackground(g);
+        headerStatus = findViewById(R.id.header_status);
+        headerStatus.setBackground(Glass.panel(this, 16, Glass.Style.CONTROL));
+        headerStatus.setForeground(rippleDrawable());
+        headerStatus.setOnClickListener(v -> go(R.id.nav_setup));
+    }
+
+    // --- navigation ---------------------------------------------------------------------------
+
+    private void showPage(int id, boolean animate) {
+        View old = pages.get(currentPage);
         currentPage = id;
         View page = pages.get(id);
         if (page == null) {
@@ -189,8 +285,46 @@ public final class MainActivity extends AppCompatActivity {
             pageContainer.addView(page, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
-        for (View p : pages.values()) p.setVisibility(p == page ? View.VISIBLE : View.GONE);
+        for (View p : pages.values()) {
+            if (p == page || p == old) continue;
+            p.animate().cancel();
+            p.setVisibility(View.GONE);
+            p.setAlpha(1f);
+        }
+        if (old == page || old == null || !animate || Glass.reduceMotion()) {
+            if (old != null && old != page) old.setVisibility(View.GONE);
+            page.animate().cancel();
+            page.setAlpha(1f);
+            page.setTranslationY(0f);
+            page.setVisibility(View.VISIBLE);
+        } else {
+            View out = old;
+            out.animate().cancel();
+            out.animate().alpha(0f).setDuration(90).setInterpolator(Glass.EMPHASIZED_ACCELERATE)
+                    .withEndAction(() -> {
+                        out.setVisibility(View.GONE);
+                        out.setAlpha(1f);
+                    }).start();
+            page.animate().cancel();
+            page.setVisibility(View.VISIBLE);
+            page.setAlpha(0f);
+            page.setTranslationY(ui.px(14));
+            page.animate().alpha(1f).translationY(0f).setStartDelay(60).setDuration(300)
+                    .setInterpolator(Glass.EMPHASIZED_DECELERATE).start();
+        }
         refresh();
+    }
+
+    private void scrollPageToTop(int id) {
+        View page = pages.get(id);
+        if (page instanceof ViewGroup && ((ViewGroup) page).getChildCount() > 0) {
+            View c = ((ViewGroup) page).getChildAt(0);
+            if (c instanceof ScrollView) ((ScrollView) c).smoothScrollTo(0, 0);
+        }
+        if (id == R.id.nav_library && page != null) {
+            RecyclerView grid = page.findViewById(R.id.app_grid);
+            if (grid != null) grid.smoothScrollToPosition(0);
+        }
     }
 
     private View buildPage(int id) {
@@ -203,7 +337,7 @@ public final class MainActivity extends AppCompatActivity {
         } else if (id == R.id.nav_lsfg) {
             buildLsfg(ui.page(holder));
         } else if (id == R.id.nav_setup) {
-            setupColumn = ui.page(holder);
+            buildSetup(ui.page(holder));
         } else {
             buildAbout(ui.page(holder));
         }
@@ -214,71 +348,67 @@ public final class MainActivity extends AppCompatActivity {
         rail.setSelectedItemId(id);
     }
 
-    // --- launch panel ----------------------------------------------------------
+    // --- launch panel -------------------------------------------------------------------------
 
     private void setupLaunchPanel() {
-        launchPanel = findViewById(R.id.launch_panel);
+        View launchPanel = findViewById(R.id.launch_panel);
         launchPanel.setBackground(Glass.panel(this, 26));
-        launchPanel.setClipToOutline(true);
         selIcon = findViewById(R.id.sel_icon);
         selName = findViewById(R.id.sel_name);
         selDetail = findViewById(R.id.sel_detail);
         launchButton = findViewById(R.id.btn_launch);
         launchHint = findViewById(R.id.launch_hint);
         modeGroup = findViewById(R.id.mode_group);
-        multiplierChips = findViewById(R.id.chips_multiplier);
 
         modeGroup.check(prefs.mode() == Prefs.MODE_SHIZUKU ? R.id.btn_mode_shizuku : R.id.btn_mode_capture);
         modeGroup.addOnButtonCheckedListener((g, id, checked) -> {
-            if (!checked) return;
+            if (!checked || syncing) return;
             prefs.putInt("mode", id == R.id.btn_mode_shizuku ? Prefs.MODE_SHIZUKU : Prefs.MODE_PROJECTION);
             refresh();
         });
 
-        for (int m = 2; m <= 6; m++) {
-            Chip chip = new Chip(this);
-            chip.setChipDrawable(ChipDrawable.createFromAttributes(this, null, 0,
-                    com.google.android.material.R.style.Widget_Material3_Chip_Filter));
-            chip.setId(View.generateViewId());
-            chip.setText(m + "x");
-            chip.setTag(m);
-            chip.setCheckable(true);
-            chip.setCheckedIconVisible(false);
-            int[][] states = {{android.R.attr.state_checked}, {}};
-            boolean amoled = Glass.amoled(this);
-            chip.setChipBackgroundColor(new ColorStateList(states,
-                    new int[] {0x5534D3FF, amoled ? 0xFF0A0A0E : 0x1FFFFFFF}));
-            chip.setChipStrokeColor(new ColorStateList(states,
-                    new int[] {getColor(R.color.fg_accent), amoled ? 0xFF1C1C24 : 0x40FFFFFF}));
-            chip.setChipStrokeWidth(ui.px(1));
-            chip.setTextColor(getColor(R.color.fg_text));
-            multiplierChips.addView(chip);
-            if (m == prefs.multiplier()) chip.setChecked(true);
-        }
-        multiplierChips.setOnCheckedStateChangeListener((group, ids) -> {
-            if (ids.isEmpty()) return;
-            Chip c = group.findViewById(ids.get(0));
-            if (c != null && c.getTag() instanceof Integer && (Integer) c.getTag() != prefs.multiplier()) {
-                prefs.putInt("multiplier", (Integer) c.getTag());
-                prefs.markCustom();
-                updatePresetRows();
-                pushSettings();
-                refresh();
-            }
+        multiplierGroup = ui.toggleGroup(MULTIPLIERS, prefs.multiplier() - 2, v -> {
+            if (syncing || v + 2 == prefs.multiplier()) return;
+            prefs.putInt("multiplier", v + 2);
+            prefs.markCustom();
+            updatePresetRows();
+            pushSettings();
+            refresh();
         });
+        FrameLayout slot = findViewById(R.id.multiplier_slot);
+        slot.addView(multiplierGroup, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Glass.pressable(launchButton);
         launchButton.setOnClickListener(v -> onLaunch());
         showSelection();
+    }
+
+    /** Re-reads mode and multiplier into the launch panel without firing listeners. */
+    private void syncLaunchPanel() {
+        syncing = true;
+        modeGroup.check(prefs.mode() == Prefs.MODE_SHIZUKU ? R.id.btn_mode_shizuku : R.id.btn_mode_capture);
+        UiKit.select(multiplierGroup, prefs.multiplier() - 2);
+        syncing = false;
     }
 
     private void showSelection() {
         String pkg = prefs.targetPackage();
         if (pkg.isEmpty()) {
             selIcon.setImageResource(R.drawable.ic_nav_library);
-            ImageViewCompat.setImageTintList(selIcon, ColorStateList.valueOf(getColor(R.color.fg_text_2)));
-            selName.setText("No app selected");
-            selDetail.setText("Pick a game from the library");
+            ImageViewCompat.setImageTintList(selIcon, ColorStateList.valueOf(getColor(R.color.fg_text_3)));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(ui.px(12));
+            bg.setColor(0x14FFFFFF);
+            selIcon.setBackground(bg);
+            int pad = ui.px(10);
+            selIcon.setPadding(pad, pad, pad, pad);
+            selName.setText("No game selected");
+            selDetail.setText("Choose one from the library");
         } else {
-            ImageViewCompat.setImageTintList(selIcon, null); // show the real app icon colours
+            ImageViewCompat.setImageTintList(selIcon, null); // the real icon colours
+            selIcon.setBackground(null);
+            selIcon.setPadding(0, 0, 0, 0);
             AppLibrary.icon(selIcon, pkg);
             selName.setText(prefs.targetLabel());
             selDetail.setText(pkg);
@@ -286,27 +416,53 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private String generatorName() {
-        boolean shaders = lsfgImported();
         switch (prefs.backend()) {
             case NativeEngine.BACKEND_LSFG: return "LSFG";
             case NativeEngine.BACKEND_BUILTIN: return "Built-in";
-            default: return shaders ? "LSFG" : "Built-in";
+            default: return lsfgImported() ? "LSFG" : "Built-in";
         }
     }
 
-    // --- library ---------------------------------------------------------------
+    private void updateLaunchButton(boolean running) {
+        if (launchShowsStop != null && launchShowsStop == running) return;
+        boolean first = launchShowsStop == null;
+        launchShowsStop = running;
+        Drawable next = Glass.panel(this, 26, running ? Glass.Style.DANGER : Glass.Style.PRIMARY);
+        Drawable prev = launchButton.getBackground();
+        if (first || prev == null || Glass.reduceMotion()) {
+            launchButton.setBackground(next);
+        } else {
+            TransitionDrawable t = new TransitionDrawable(new Drawable[] {prev, next});
+            t.setCrossFadeEnabled(true);
+            launchButton.setBackground(t);
+            t.startTransition(220);
+        }
+        int fg = getColor(running ? R.color.fg_bad : R.color.fg_on_accent);
+        launchButton.setText(running ? R.string.stop : R.string.launch);
+        launchButton.setTextColor(fg);
+        launchButton.setIconResource(running ? R.drawable.ic_stop : R.drawable.ic_play);
+        launchButton.setIconTint(ColorStateList.valueOf(fg));
+    }
+
+    // --- library ------------------------------------------------------------------------------
+
+    private void loadApps() {
+        AppLibrary.load(this, list -> {
+            if (isDestroyed()) return;
+            apps = list;
+            if (adapter != null) onAppsLoaded();
+        });
+    }
 
     private void setupLibrary(View page) {
         RecyclerView grid = page.findViewById(R.id.app_grid);
         libraryCount = page.findViewById(R.id.library_count);
         libraryEmpty = page.findViewById(R.id.library_empty);
-        gamesChip = page.findViewById(R.id.chip_games);
-        com.google.android.material.textfield.TextInputLayout searchLayout = page.findViewById(R.id.search_layout);
-        searchLayout.setBoxBackgroundColor(Glass.amoled(this) ? 0xFF0A0A0E : 0x14FFFFFF);
+        page.findViewById(R.id.search_box).setBackground(Glass.panel(this, 22, Glass.Style.CONTROL));
         GridLayoutManager glm = new GridLayoutManager(this, 4);
         grid.setLayoutManager(glm);
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int span = Math.max(3, (r - l) / ui.px(100));
+            int span = Math.max(3, (r - l) / ui.px(96));
             if (glm.getSpanCount() != span) glm.setSpanCount(span);
         });
         adapter = new AppLibrary.Adapter(app -> {
@@ -317,7 +473,7 @@ public final class MainActivity extends AppCompatActivity {
         adapter.setSelected(prefs.targetPackage());
         grid.setAdapter(adapter);
 
-        TextView search = page.findViewById(R.id.search);
+        EditText search = page.findViewById(R.id.search);
         search.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -331,130 +487,118 @@ public final class MainActivity extends AppCompatActivity {
             @Override
             public void afterTextChanged(Editable s) {}
         });
-        gamesChip.setOnCheckedChangeListener((b, checked) -> {
-            prefs.putBool("gamesOnly", checked);
-            adapter.setGamesOnly(checked);
+        filterGroup = ui.toggleGroup(new String[] {"Games", "All apps"}, 0, v -> {
+            if (syncing) return;
+            prefs.putBool("gamesOnly", v == 0);
+            adapter.setGamesOnly(v == 0);
             updateLibraryCount();
         });
-
+        ((FrameLayout) page.findViewById(R.id.filter_slot)).addView(filterGroup);
         libraryCount.setText("Loading apps…");
-        AppLibrary.load(this, apps -> {
-            if (isDestroyed()) return;
-            adapter.setApps(apps);
-            boolean gamesOnly = prefs.raw().getBoolean("gamesOnly", true) && adapter.hasGames();
-            gamesChip.setChecked(gamesOnly);
-            gamesChip.setVisibility(adapter.hasGames() ? View.VISIBLE : View.GONE);
-            adapter.setGamesOnly(gamesOnly);
-            libraryLoaded = true;
-            updateLibraryCount();
-        });
+        if (apps != null) onAppsLoaded();
+    }
+
+    private void onAppsLoaded() {
+        adapter.setApps(apps);
+        boolean gamesOnly = prefs.raw().getBoolean("gamesOnly", true) && adapter.hasGames();
+        syncing = true;
+        UiKit.select(filterGroup, gamesOnly ? 0 : 1);
+        syncing = false;
+        filterGroup.setVisibility(adapter.hasGames() ? View.VISIBLE : View.GONE);
+        adapter.setGamesOnly(gamesOnly);
+        updateLibraryCount();
     }
 
     private void updateLibraryCount() {
-        if (!libraryLoaded) return;
+        if (apps == null || adapter == null) return;
         int n = adapter.shownCount();
-        libraryCount.setText(n + (gamesChip.isChecked() ? (n == 1 ? " game" : " games") : (n == 1 ? " app" : " apps")));
+        boolean games = adapter.gamesOnly();
+        libraryCount.setText(n + (games ? (n == 1 ? " game" : " games") : (n == 1 ? " app" : " apps")));
         libraryEmpty.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
-        libraryEmpty.setText(gamesChip.isChecked() ? "No games found.\nTurn off the Games filter to see every app."
+        libraryEmpty.setText(games ? "No games found.\nShow all apps to pick any app."
                 : "No apps match your search.");
     }
 
-    // --- tuning page -------------------------------------------------------------
+    // --- tuning page --------------------------------------------------------------------------
 
     private void buildTuning(LinearLayout p) {
-        ui.pageTitle(p, "Tuning", "Changes apply right away, even while a game is running.");
+        ui.pageHeader(p, "Tuning", "Changes apply immediately, even while a game is running.");
 
-        LinearLayout pre = ui.card(p, R.drawable.ic_nav_tune, "Optimized settings");
+        LinearLayout pre = ui.section(p, "Preset");
         boolean elite = Prefs.isSnapdragon8Elite();
-        ui.body(pre, "This device: " + Prefs.deviceName()
-                + (elite ? "\nSnapdragon 8 Elite detected \u2014 the 8 Elite preset is recommended." : ""))
-                .setPadding(0, 0, 0, ui.px(8));
         presetRows.clear();
         for (int i = 0; i < Prefs.PRESET_NAMES.length; i++) {
             final int preset = i;
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(ui.px(14), ui.px(10), ui.px(14), ui.px(10));
-            row.setBackground(Glass.tile(this));
-            TextView name = new TextView(this);
-            name.setText(Prefs.PRESET_NAMES[i] + (i == Prefs.PRESET_ELITE && elite ? "  \u2605 recommended" : ""));
-            name.setTextAppearance(R.style.FgCardTitle);
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            TextView det = new TextView(this);
-            det.setText(Prefs.PRESET_DETAILS[i]);
-            det.setTextAppearance(R.style.FgBody);
-            det.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            row.addView(name);
-            row.addView(det);
-            row.setOnClickListener(v -> applyPreset(preset));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = ui.px(8);
-            pre.addView(row, lp);
-            presetRows.add(row);
+            UiKit.Row r = ui.row(pre, R.drawable.ic_check_circle, Prefs.PRESET_NAMES[i], Prefs.PRESET_DETAILS[i],
+                    v -> applyPreset(preset));
+            if (i == Prefs.PRESET_ELITE && elite) r.trailing.addView(ui.badge("Recommended", R.color.fg_accent));
+            r.view.setTag(r);
+            presetRows.add(r.view);
         }
         updatePresetRows();
+        ui.footnote(p, "This device: " + Prefs.deviceName() + ". Changing any setting below switches to a "
+                + "custom configuration.");
 
-        LinearLayout look = ui.card(p, R.drawable.ic_frames, "Appearance");
-        ui.segmented(look, null, new String[] {"Liquid glass", "AMOLED black"}, prefs.theme(), v -> {
-            if (v == prefs.theme()) return;
-            prefs.putInt("theme", v);
-            recreate();
-        });
-
-        LinearLayout gen = ui.card(p, R.drawable.ic_frames, "Frame generation");
+        LinearLayout gen = ui.section(p, "Frame generation");
         ui.segmented(gen, "Generator", new String[] {"Auto", "LSFG", "Built-in"}, prefs.backend(), v -> {
             prefs.putInt("backend", v);
             customized();
             pushSettings();
             refresh();
         });
-        ui.body(gen, "Auto uses LSFG when Lossless.dll is imported and the built-in generator otherwise.")
-                .setPadding(0, ui.px(6), 0, ui.px(4));
         ui.toggle(gen, "Adaptive pacing", "Never queue more frames than the display can show",
                 prefs.adaptive(), v -> setBool("adaptive", v));
-        ui.toggle(gen, "Performance overlay", "fps, generator and frame time on screen",
+        ui.toggle(gen, "Performance overlay", "Frame rate, generator and GPU time on screen",
                 prefs.showHud(), v -> setBool("hud", v));
+        ui.footnote(p, "Auto uses LSFG when Lossless.dll is imported, otherwise the built-in generator.");
 
-        LinearLayout cap = ui.card(p, R.drawable.ic_nav_library, "Capture");
-        ui.slider(cap, "Capture resolution", 50, 100, 5, prefs.renderScalePercent(), v -> v + "%", v -> {
-            prefs.putInt("renderScale", v);
-            customized();
-            pushSettings();
-        });
-        ui.body(cap, "Lower is cheaper. In Shizuku mode this is also the game's own render resolution. "
-                + "Takes effect on the next launch.");
+        LinearLayout cap = ui.section(p, "Capture");
+        ui.slider(cap, "Resolution", "Lower is cheaper. In Shizuku mode this is also the game's render "
+                + "resolution. Applies on the next launch.", 50, 100, 5, prefs.renderScalePercent(), v -> v + "%",
+                v -> {
+                    prefs.putInt("renderScale", v);
+                    customized();
+                    pushSettings();
+                });
 
-        LinearLayout lsfg = ui.card(p, R.drawable.ic_nav_lsfg, "LSFG");
-        ui.slider(lsfg, "Flow scale", 25, 100, 5, prefs.lsfgFlowPercent(), v -> v + "%", v -> {
-            prefs.putInt("lsfgFlow", v);
-            customized();
-            pushSettings();
-        });
+        LinearLayout lsfg = ui.section(p, "LSFG");
+        ui.slider(lsfg, "Flow scale", "Resolution of the motion estimation. Lower is faster.", 25, 100, 5,
+                prefs.lsfgFlowPercent(), v -> v + "%", v -> {
+                    prefs.putInt("lsfgFlow", v);
+                    customized();
+                    pushSettings();
+                });
         ui.toggle(lsfg, "Performance mode", "Lighter shader set, recommended on phones",
                 prefs.lsfgPerformance(), v -> setBool("lsfgPerf", v));
         ui.toggle(lsfg, "FP16 shaders", "Used when both the GPU and the DLL support them",
                 prefs.allowFp16(), v -> setBool("fp16", v));
 
-        LinearLayout builtin = ui.card(p, R.drawable.ic_nav_tune, "Built-in generator");
+        LinearLayout builtin = ui.section(p, "Built-in generator");
         ui.segmented(builtin, "Motion quality", new String[] {"Fast", "Balanced", "Quality"},
                 prefs.builtinQuality(), v -> {
                     prefs.putInt("builtinQuality", v);
-            customized();
+                    customized();
                     pushSettings();
                 });
 
-        LinearLayout shz = ui.card(p, R.drawable.ic_nav_setup, "Shizuku mode");
+        LinearLayout shz = ui.section(p, "Shizuku mode");
         ui.segmented(shz, "Orientation", new String[] {"Landscape", "Portrait", "Current"},
                 prefs.orientation(), v -> prefs.putInt("orientation", v));
         ui.toggle(shz, "Restart the game on launch", "Needed when the game is already open",
                 prefs.restartApp(), v -> prefs.putBool("restartApp", v));
 
-        LinearLayout adv = ui.card(p, R.drawable.ic_nav_about, "Advanced");
-        ui.toggle(adv, "Align to vsync", "Submit frames mid-refresh for even pacing",
+        LinearLayout adv = ui.section(p, "Display");
+        ui.toggle(adv, "Align to vsync", "Present mid-refresh for even frame pacing",
                 prefs.vsyncAlign(), v -> setBool("vsync", v));
         ui.toggle(adv, "Swapchain pre-rotation", "Turn off if the picture appears rotated",
                 prefs.preRotate(), v -> setBool("preRotate", v));
+
+        LinearLayout look = ui.section(p, "Appearance");
+        ui.segmented(look, null, new String[] {"Liquid glass", "AMOLED black"}, prefs.theme(), v -> {
+            if (v == prefs.theme()) return;
+            prefs.putInt("theme", v);
+            recreate();
+        });
     }
 
     private void setBool(String key, boolean v) {
@@ -471,203 +615,246 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void updatePresetRows() {
-        for (int i = 0; i < presetRows.size(); i++) presetRows.get(i).setSelected(prefs.preset() == i);
+        for (int i = 0; i < presetRows.size(); i++) {
+            UiKit.Row r = (UiKit.Row) presetRows.get(i).getTag();
+            boolean sel = prefs.preset() == i;
+            r.icon.setVisibility(View.VISIBLE);
+            r.icon.setImageResource(sel ? R.drawable.ic_check_circle : R.drawable.ic_radio_off);
+            ui.tint(r.icon, sel ? R.color.fg_accent : R.color.fg_text_3);
+        }
     }
 
     private void applyPreset(int preset) {
         prefs.applyPreset(preset);
-        // rebuild the tuning page so every control shows the new values
-        View old = pages.remove(R.id.nav_generator);
-        if (old != null) pageContainer.removeView(old);
-        showPage(R.id.nav_generator);
-        for (int i = 0; i < multiplierChips.getChildCount(); i++) {
-            View c = multiplierChips.getChildAt(i);
-            if (c instanceof Chip && Integer.valueOf(prefs.multiplier()).equals(c.getTag()))
-                ((Chip) c).setChecked(true);
-        }
-        pushSettings();
-        refresh();
-        snack("Applied: " + Prefs.PRESET_NAMES[preset]);
+        settingsChanged();
+        snack("Preset applied: " + Prefs.PRESET_NAMES[preset]);
     }
 
-    // --- LSFG page ---------------------------------------------------------------
+    /** Rebuilds the tuning page in place (keeping its scroll position) after outside changes. */
+    private void rebuildTuning() {
+        View old = pages.get(R.id.nav_generator);
+        if (old == null) return;
+        int scrollY = 0;
+        if (old instanceof ViewGroup && ((ViewGroup) old).getChildAt(0) instanceof ScrollView) {
+            scrollY = ((ViewGroup) old).getChildAt(0).getScrollY();
+        }
+        boolean visible = old.getVisibility() == View.VISIBLE;
+        int index = pageContainer.indexOfChild(old);
+        pageContainer.removeView(old);
+        View page = buildPage(R.id.nav_generator);
+        page.setVisibility(visible ? View.VISIBLE : View.GONE);
+        pages.put(R.id.nav_generator, page);
+        pageContainer.addView(page, index, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        int y = scrollY;
+        View scroll = ((ViewGroup) page).getChildAt(0);
+        scroll.post(() -> scroll.scrollTo(0, y));
+    }
+
+    // --- LSFG page ----------------------------------------------------------------------------
 
     private void buildLsfg(LinearLayout p) {
-        ui.pageTitle(p, "Lossless Scaling", "Optional: LSFG 3.1 frame generation from your own copy.");
-        LinearLayout c = ui.card(p, R.drawable.ic_nav_lsfg, "Lossless.dll");
-        lsfgStatus = ui.status(c);
+        ui.pageHeader(p, "Lossless Scaling", "Optional: LSFG 3.1 frame generation from your own copy.");
+        LinearLayout c = ui.section(p, "Lossless.dll");
+        lsfgRow = ui.row(c, R.drawable.ic_error, "Not imported", null, null);
         lsfgProgress = new LinearProgressIndicator(this);
         lsfgProgress.setIndeterminate(true);
+        lsfgProgress.setTrackCornerRadius(ui.px(2));
         lsfgProgress.setVisibility(View.GONE);
-        c.addView(lsfgProgress);
-        ui.body(c, "Pick Lossless.dll from your Lossless Scaling install "
-                + "(Steam: steamapps/common/Lossless Scaling/Lossless.dll). FrameGen reads only the frame "
-                + "generation shaders, converting older Direct3D (DXBC) versions to Vulkan once, keeps them in "
-                + "private storage and deletes its copy of the DLL.");
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.setMargins(ui.px(16), 0, ui.px(16), ui.px(8));
+        c.addView(lsfgProgress, plp);
         LinearLayout row = ui.buttonRow(c);
-        ui.button(row, "Import Lossless.dll", true, v -> pickDll());
-        ui.button(row, "Remove", false, v -> {
-            if (new File(getFilesDir(), "lsfg_shaders.bin").delete())
-                snack("LSFG shaders removed");
+        MaterialButton imp = ui.button("Import Lossless.dll", true, v -> pickDll());
+        imp.setIconResource(R.drawable.ic_upload);
+        imp.setIconSize(ui.px(18));
+        ui.addButton(row, imp);
+        lsfgRemove = ui.button("Remove", false, v -> {
+            if (new File(getFilesDir(), "lsfg_shaders.bin").delete()) snack("LSFG shaders removed");
             refresh();
             pushSettings();
         });
+        ui.addButton(row, lsfgRemove);
+        ui.footnote(p, "Find it in your Lossless Scaling install, e.g. Steam/steamapps/common/Lossless Scaling/"
+                + "Lossless.dll. FrameGen reads only the frame generation shaders (converting older Direct3D "
+                + "versions to Vulkan once), keeps them in private storage and deletes its copy of the DLL.");
 
-        LinearLayout info = ui.card(p, R.drawable.ic_nav_about, "Good to know");
-        ui.body(info, "• Nothing is downloaded or shared; the shaders never leave your phone.\n"
-                + "• If your GPU can't run the LSFG shaders, FrameGen says why and uses the built-in "
-                + "generator instead.\n• Performance mode and a lower flow scale are much cheaper.");
+        LinearLayout info = ui.section(p, "Good to know");
+        ui.row(info, R.drawable.ic_check_circle, "Stays on your phone",
+                "The shaders are never uploaded or shared.", null);
+        ui.row(info, R.drawable.ic_nav_lsfg, "Automatic fallback",
+                "If your GPU can't run LSFG, FrameGen tells you why and uses the built-in generator.", null);
+        ui.row(info, R.drawable.ic_nav_tune, "Keep it fast",
+                "Performance mode and a lower flow scale are much cheaper.", null);
     }
 
-    // --- setup page ---------------------------------------------------------------
+    // --- setup page ---------------------------------------------------------------------------
 
-    private void buildSetup() {
-        if (setupColumn == null) return;
-        LinearLayout p = setupColumn;
-        p.removeAllViews();
-        ui.pageTitle(p, "Setup", "What each mode needs. Everything here is one-time.");
+    private void buildSetup(LinearLayout p) {
+        ui.pageHeader(p, "Setup", "What each mode needs. Everything here is one-time.");
+        LinearLayout cap = ui.section(p, "Screen capture mode");
+        a11yRow = ui.row(cap, R.drawable.ic_error, "Accessibility overlay", null, null);
+        overlayRow = ui.row(cap, R.drawable.ic_error, "Display over other apps", null, null);
+        notifRow = ui.row(cap, R.drawable.ic_error, "Notifications", null, null);
+        ui.footnote(p, "The accessibility overlay covers the game at full opacity while touches still reach it; "
+                + "FrameGen reads nothing through it. Without it the fallback overlay is limited to 80% opacity.");
+        LinearLayout shz = ui.section(p, "Shizuku mode");
+        shizukuRow = ui.row(shz, R.drawable.ic_error, "Shizuku", null, null);
+        ui.footnote(p, "Shizuku mode runs the game on a private virtual display: no capture dialog, no overlay, "
+                + "lowest latency. Shizuku can also switch on the accessibility overlay for you.");
+        updateSetup();
+    }
 
+    private void updateSetup() {
+        if (a11yRow == null) return;
         boolean a11y = FgAccessibilityService.isEnabled(this);
         boolean overlay = Settings.canDrawOverlays(this);
         boolean notif = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
         boolean shzAvail = ShizukuHelper.available();
         boolean shzGranted = ShizukuHelper.granted();
 
-        LinearLayout acc = ui.card(p, R.drawable.ic_nav_setup, "Accessibility overlay");
-        ui.setStatus(ui.status(acc), a11y, a11y ? "On" : "Off (recommended for screen capture)");
-        ui.body(acc, "Lets the overlay cover the game at full opacity while your touches still reach it. "
-                + "FrameGen reads nothing through it.");
-        if (!a11y) {
-            LinearLayout r = ui.buttonRow(acc);
-            if (shzGranted) ui.button(r, "Enable via Shizuku", true, v -> enableA11yViaShizuku());
-            ui.button(r, "Open settings", !shzGranted, v -> openA11ySettings());
-        }
-
-        LinearLayout ov = ui.card(p, R.drawable.ic_nav_library, "Display over other apps");
-        ui.setStatus(ui.status(ov), overlay, overlay ? "Allowed" : "Not allowed");
-        ui.body(ov, "Fallback overlay when accessibility is off (80% opacity, the most Android allows "
-                + "with touch pass-through).");
-        if (!overlay) ui.button(ui.buttonRow(ov), "Allow", true, v -> startActivity(new Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
-
-        LinearLayout shz = ui.card(p, R.drawable.ic_nav_tune, "Shizuku");
-        ui.setStatus(ui.status(shz), shzGranted, shzGranted ? "Ready"
-                : shzAvail ? "Needs permission" : "Not running");
-        ui.body(shz, "Shizuku mode runs the game on a private virtual display: no capture dialog, no overlay, "
-                + "lowest latency. Shizuku can also switch on the accessibility overlay for you.");
-        if (shzAvail && !shzGranted) ui.button(ui.buttonRow(shz), "Grant access", true, v -> ShizukuHelper.request());
-        if (!shzAvail) ui.button(ui.buttonRow(shz), "Get Shizuku", false, v -> openUrl("https://shizuku.rikka.app/"));
-
-        LinearLayout n = ui.card(p, R.drawable.ic_nav_about, "Notifications");
-        ui.setStatus(ui.status(n), notif, notif ? "Allowed" : "Off");
-        ui.body(n, "The pause and stop controls for screen capture mode live in a notification.");
-        if (!notif) ui.button(ui.buttonRow(n), "Allow", true, v -> requestPermissions(
-                new String[] {Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS));
+        setupRow(a11yRow, a11y, a11y ? "On" : "Off · recommended for screen capture",
+                a11y ? null : ui.button(shzGranted ? "Enable" : "Open settings", true,
+                        v -> {
+                            if (ShizukuHelper.granted()) enableA11yViaShizuku();
+                            else openA11ySettings();
+                        }));
+        setupRow(overlayRow, overlay, overlay ? "Allowed" : "Not allowed · fallback overlay",
+                overlay ? null : ui.button("Allow", false, v -> startActivity(new Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())))));
+        setupRow(notifRow, notif, notif ? "Allowed · pause and stop controls" : "Off · pause and stop controls",
+                notif ? null : ui.button("Allow", false, v -> requestNotifications()));
+        String shzText = shzGranted ? "Ready" : shzAvail ? "Running · needs permission" : "Not running";
+        setupRow(shizukuRow, shzGranted, shzText, shzGranted ? null : shzAvail
+                ? ui.button("Grant", true, v -> ShizukuHelper.request())
+                : ui.button("Get Shizuku", false, v -> openUrl("https://shizuku.rikka.app/")));
     }
 
-    // --- about page ----------------------------------------------------------------
+    private void setupRow(UiKit.Row r, boolean ok, String status, MaterialButton action) {
+        ui.setStatusIcon(r.icon, ok);
+        r.setSubtitle(status);
+        r.trailing.removeAllViews();
+        if (action != null) r.trailing.addView(action, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ui.px(36)));
+    }
+
+    private void requestNotifications() {
+        if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+                || !prefs.raw().getBoolean("notifAsked2", false)) {
+            prefs.putBool("notifAsked2", true);
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+        } else {
+            startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions,
+                                           @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        refresh();
+    }
+
+    // --- about page ---------------------------------------------------------------------------
 
     private void buildAbout(LinearLayout p) {
-        ui.pageTitle(p, "About", "FrameGen " + BuildConfig.VERSION_NAME);
-        LinearLayout c = ui.card(p, R.drawable.ic_frames, "FrameGen");
-        ui.body(c, "Frame generation for Android games: LSFG 3.1 from your own Lossless.dll, or a built-in "
+        ui.pageHeader(p, "About", "FrameGen " + BuildConfig.VERSION_NAME);
+        LinearLayout c = ui.section(p, null);
+        ui.paragraph(c, "Frame generation for Android games: LSFG 3.1 from your own Lossless.dll, or a built-in "
                 + "motion-compensated interpolator. One Vulkan device, zero-copy capture, vsync-aligned pacing.");
-        ui.button(ui.buttonRow(c), "Source code", false, v -> openUrl(REPO_URL));
-        LinearLayout cr = ui.card(p, R.drawable.ic_nav_about, "Credits");
-        ui.body(cr, "• lsfg-vk by PancakeTAS and contributors (LSFG backend, GPL-3.0)\n"
-                + "• Lossless Scaling by THS (shaders come from your own copy)\n"
-                + "• DXVK's DXBC compiler by Philip Rebohle and contributors (zlib)\n"
-                + "• LSFG-Android by FrankBarretta (Android port reference)\n"
-                + "• Shizuku by RikkaApps\n\nLicensed under the GNU GPL v3.0.");
+        UiKit.Row src = ui.row(c, R.drawable.ic_open_in_new, "Source code", "github.com/TheTrueOneAbove/Test-frame-gen",
+                v -> openUrl(REPO_URL));
+        src.trailing.addView(ui.chevron());
+        ui.row(c, R.drawable.ic_nav_about, "License", "GNU General Public License v3.0", null);
+
+        LinearLayout cr = ui.section(p, "Credits");
+        ui.row(cr, 0, "lsfg-vk", "PancakeTAS and contributors · LSFG backend (GPL-3.0)", null);
+        ui.row(cr, 0, "Lossless Scaling", "THS · shaders come from your own copy", null);
+        ui.row(cr, 0, "DXVK DXBC compiler", "Philip Rebohle and contributors (zlib)", null);
+        ui.row(cr, 0, "LSFG-Android", "FrankBarretta · Android port reference", null);
+        ui.row(cr, 0, "Shizuku", "RikkaApps", null);
+        ui.row(cr, 0, "Material Symbols", "Google · icons (Apache 2.0)", null);
+
+        LinearLayout pr = ui.section(p, "Privacy");
+        ui.paragraph(pr, "FrameGen has no accounts, ads or analytics. Only the assistant uses the internet, and "
+                + "only when you send it a message: the chat, your FrameGen settings and your device model go "
+                + "to the AI provider you configured, with your own API key.");
     }
 
-    // --- state ---------------------------------------------------------------------
+    // --- state --------------------------------------------------------------------------------
 
-    private boolean lsfgImported() {
+    @Override
+    public boolean lsfgImported() {
         return new File(getFilesDir(), "lsfg_shaders.bin").isFile();
     }
 
     private void refresh() {
         if (launchButton == null) return;
         boolean shizukuMode = prefs.mode() == Prefs.MODE_SHIZUKU;
-        boolean running = CaptureService.isRunning();
+        boolean running = sessionRunning();
         boolean a11y = FgAccessibilityService.isEnabled(this);
         boolean overlay = Settings.canDrawOverlays(this);
         boolean shzGranted = ShizukuHelper.granted();
 
-        launchPanel.setVisibility(currentPage == R.id.nav_library ? View.VISIBLE : View.GONE);
-        if (running) {
-            launchButton.setText(R.string.stop);
-            launchButton.setBackgroundResource(R.drawable.bg_launch_stop);
-            launchButton.setTextColor(getColor(R.color.fg_bad));
-            launchButton.setIconResource(R.drawable.ic_stop);
-            launchButton.setIconTint(ColorStateList.valueOf(getColor(R.color.fg_bad)));
-        } else {
-            launchButton.setText(R.string.launch);
-            launchButton.setBackgroundResource(R.drawable.bg_launch);
-            launchButton.setTextColor(getColor(R.color.fg_on_accent));
-            launchButton.setIconResource(R.drawable.ic_play);
-            launchButton.setIconTint(ColorStateList.valueOf(getColor(R.color.fg_on_accent)));
-        }
-        String gen = generatorName() + " x" + prefs.multiplier();
+        updateLaunchButton(running);
+        String gen = generatorName() + " " + prefs.multiplier() + "×";
         String hint;
+        boolean ready;
         if (running) {
-            hint = "Frame generation is running (" + gen + ")";
+            hint = "Running · " + gen;
+            ready = true;
         } else if (shizukuMode) {
-            hint = shzGranted ? gen + " · game runs on a virtual display" : "Shizuku isn't ready — see Setup";
-        } else if (!a11y && !overlay) {
-            hint = "Needs the accessibility overlay — see Setup";
+            ready = shzGranted;
+            hint = shzGranted ? gen + " · " + prefs.renderScalePercent() + "% · virtual display"
+                    : "Shizuku isn't ready · see Setup";
         } else {
-            hint = gen + " · choose “A single app” when Android asks";
+            ready = a11y || overlay;
+            hint = ready ? gen + " · " + prefs.renderScalePercent() + "% · choose “A single app” when asked"
+                    : "Needs the accessibility overlay · see Setup";
         }
         launchHint.setText(hint);
-        headerSubtitle.setText((shizukuMode ? "Shizuku mode" : "Screen capture mode") + " · " + gen);
 
-        statusPills.removeAllViews();
-        addPill(lsfgImported() ? "LSFG ready" : "Built-in", lsfgImported());
-        addPill(shizukuMode ? (shzGranted ? "Shizuku" : "Shizuku off") : (a11y ? "Overlay" : overlay ? "Overlay 80%" : "No overlay"),
-                shizukuMode ? shzGranted : (a11y || overlay));
-        if (running) addPill("Running", true);
+        String status = running ? "Running" : ready ? "Ready" : "Setup needed";
+        int dotColor = getColor(running || ready ? R.color.fg_ok : R.color.fg_warn);
+        if (!status.contentEquals(headerStatus.getText())) {
+            headerStatus.setText(status);
+            Drawable dot = getDrawable(R.drawable.bg_dot);
+            if (dot != null) {
+                dot = dot.mutate();
+                dot.setTint(dotColor);
+            }
+            headerStatus.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
+        }
 
-        if (lsfgStatus != null && !importing) {
+        if (lsfgRow != null && !importing) {
             boolean imported = lsfgImported();
-            ui.setStatus(lsfgStatus, imported, imported ? "Imported — LSFG is available"
-                    : "Not imported — the built-in generator is used");
+            ui.setStatusIcon(lsfgRow.icon, imported);
+            lsfgRow.title.setText(imported ? "Imported" : "Not imported");
+            lsfgRow.setSubtitle(imported ? "LSFG is available" : "The built-in generator is used");
+            lsfgRemove.setVisibility(imported ? View.VISIBLE : View.GONE);
         }
-        if (currentPage == R.id.nav_setup) buildSetup();
-    }
-
-    private void addPill(String text, boolean ok) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        t.setTextColor(getColor(R.color.fg_text));
-        t.setBackground(Glass.panel(this, 100));
-        t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(ui.px(10), ui.px(5), ui.px(12), ui.px(5));
-        Drawable dot = getDrawable(R.drawable.bg_dot);
-        if (dot != null) {
-            dot = dot.mutate();
-            dot.setTint(getColor(ok ? R.color.fg_ok : R.color.fg_warn));
-        }
-        t.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
-        t.setCompoundDrawablePadding(ui.px(6));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginStart(ui.px(6));
-        statusPills.addView(t, lp);
+        updateSetup();
     }
 
     private void pushSettings() {
         if (CaptureService.isRunning())
             startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_APPLY));
+        VirtualDisplayActivity.applyLive();
+    }
+
+    static boolean sessionRunning() {
+        return CaptureService.isRunning() || VirtualDisplayActivity.isRunning();
     }
 
     private Snackbar styled(String msg) {
-        return Snackbar.make(root, msg, Snackbar.LENGTH_LONG)
-                .setBackgroundTint(Glass.amoled(this) ? 0xFF121218 : 0xF21B2140)
+        Snackbar s = Snackbar.make(root, msg, Snackbar.LENGTH_LONG)
+                .setBackgroundTint(Glass.amoled(this) ? 0xFF121216 : 0xF2161C2E)
                 .setTextColor(getColor(R.color.fg_text))
                 .setActionTextColor(getColor(R.color.fg_accent));
+        s.setAnimationMode(Snackbar.ANIMATION_MODE_FADE);
+        return s;
     }
 
     private void snack(String msg) {
@@ -686,11 +873,71 @@ public final class MainActivity extends AppCompatActivity {
         }
     }
 
-    // --- launch ----------------------------------------------------------------------
+    // --- assistant host -----------------------------------------------------------------------
+
+    @Override
+    public Prefs prefs() {
+        return prefs;
+    }
+
+    @Override
+    public List<AppLibrary.App> apps() {
+        return apps;
+    }
+
+    @Override
+    public void selectApp(AppLibrary.App app) {
+        prefs.setTarget(app.pkg, app.activity, app.label);
+        if (adapter != null) adapter.setSelected(app.pkg);
+        showSelection();
+        refresh();
+    }
+
+    @Override
+    public void openPage(String page) {
+        int id;
+        switch (page) {
+            case "tuning": id = R.id.nav_generator; break;
+            case "lsfg": id = R.id.nav_lsfg; break;
+            case "setup": id = R.id.nav_setup; break;
+            case "about": id = R.id.nav_about; break;
+            default: id = R.id.nav_library; break;
+        }
+        go(id);
+    }
+
+    @Override
+    public void settingsChanged() {
+        rebuildTuning();
+        syncLaunchPanel();
+        pushSettings();
+        refresh();
+    }
+
+    @Override
+    public JSONObject setupStatus() throws JSONException {
+        return new JSONObject()
+                .put("shizuku_running", ShizukuHelper.available())
+                .put("shizuku_permission", ShizukuHelper.granted())
+                .put("accessibility_overlay", FgAccessibilityService.isEnabled(this))
+                .put("display_over_other_apps", Settings.canDrawOverlays(this))
+                .put("notifications", checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        == PackageManager.PERMISSION_GRANTED);
+    }
+
+    @Override
+    public float displayRefreshRate() {
+        Display d = getDisplay();
+        return d == null ? 60f : d.getRefreshRate();
+    }
+
+    // --- launch -------------------------------------------------------------------------------
 
     private void onLaunch() {
-        if (CaptureService.isRunning()) {
-            startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_STOP));
+        if (sessionRunning()) {
+            if (CaptureService.isRunning())
+                startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_STOP));
+            VirtualDisplayActivity.stopLive();
             handler.postDelayed(this::refresh, 300);
             return;
         }
@@ -748,7 +995,7 @@ public final class MainActivity extends AppCompatActivity {
         }
     }
 
-    // --- accessibility helpers -----------------------------------------------------------
+    // --- accessibility helpers ----------------------------------------------------------------
 
     private void openA11ySettings() {
         new MaterialAlertDialogBuilder(this)
@@ -774,7 +1021,7 @@ public final class MainActivity extends AppCompatActivity {
                 });
     }
 
-    // --- Lossless.dll import ----------------------------------------------------------------
+    // --- Lossless.dll import ------------------------------------------------------------------
 
     private void pickDll() {
         if (importing) return;
@@ -787,7 +1034,10 @@ public final class MainActivity extends AppCompatActivity {
     private void importDll(Uri uri) {
         importing = true;
         if (lsfgProgress != null) lsfgProgress.setVisibility(View.VISIBLE);
-        if (lsfgStatus != null) ui.setStatus(lsfgStatus, true, "Importing and converting shaders…");
+        if (lsfgRow != null) {
+            lsfgRow.title.setText("Importing");
+            lsfgRow.setSubtitle("Reading and converting the shaders…");
+        }
         new Thread(() -> {
             File tmp = new File(getCacheDir(), "Lossless.dll");
             String error;
@@ -812,6 +1062,7 @@ public final class MainActivity extends AppCompatActivity {
             }
             final String result = error;
             runOnUiThread(() -> {
+                if (isDestroyed()) return;
                 importing = false;
                 if (lsfgProgress != null) lsfgProgress.setVisibility(View.GONE);
                 if (result == null) {

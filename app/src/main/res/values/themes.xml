@@ -3,32 +3,50 @@
     <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/fg_accent</item>
         <item name="colorOnPrimary">@color/fg_on_accent</item>
-        <item name="colorPrimaryContainer">#FF0E3A4D</item>
-        <item name="colorOnPrimaryContainer">@color/fg_accent</item>
+        <item name="colorPrimaryContainer">#FF123247</item>
+        <item name="colorOnPrimaryContainer">#FFCDEBFF</item>
         <item name="colorSecondary">@color/fg_accent_2</item>
-        <item name="colorSecondaryContainer">#FF2E2357</item>
-        <item name="colorOnSecondaryContainer">#FFE2D9FF</item>
+        <item name="colorSecondaryContainer">#2E5CC8FF</item>
+        <item name="colorOnSecondaryContainer">#FFE3F4FF</item>
         <item name="colorSurface">@color/fg_bg_top</item>
+        <item name="colorSurfaceContainerLowest">#FF05070D</item>
+        <item name="colorSurfaceContainerLow">#FF0E1220</item>
         <item name="colorSurfaceContainer">@color/fg_surface_solid</item>
         <item name="colorSurfaceContainerHigh">@color/fg_surface_high</item>
+        <item name="colorSurfaceContainerHighest">#FF222A3E</item>
         <item name="colorOnSurface">@color/fg_text</item>
         <item name="colorOnSurfaceVariant">@color/fg_text_2</item>
-        <item name="colorOutline">@color/fg_stroke</item>
+        <item name="colorOutline">#40FFFFFF</item>
+        <item name="colorOutlineVariant">@color/fg_divider</item>
         <item name="android:colorBackground">@color/fg_bg_top</item>
-        <item name="android:windowBackground">@drawable/bg_app</item>
+        <item name="android:windowBackground">@color/fg_bg_top</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSoftInputMode">adjustNothing</item>
+        <item name="materialButtonOutlinedStyle">@style/FgOutlinedButton</item>
     </style>
 
     <style name="AppTheme.Amoled">
         <item name="colorSurface">#FF000000</item>
-        <item name="colorSurfaceContainer">#FF0A0A0E</item>
-        <item name="colorSurfaceContainerHigh">#FF121218</item>
-        <item name="colorSecondaryContainer">#FF10303C</item>
-        <item name="colorOnSecondaryContainer">@color/fg_accent</item>
+        <item name="colorSurfaceContainerLowest">#FF000000</item>
+        <item name="colorSurfaceContainerLow">#FF050507</item>
+        <item name="colorSurfaceContainer">#FF0A0A0D</item>
+        <item name="colorSurfaceContainerHigh">#FF121216</item>
+        <item name="colorSurfaceContainerHighest">#FF1A1A1F</item>
         <item name="android:colorBackground">#FF000000</item>
         <item name="android:windowBackground">@android:color/black</item>
+    </style>
+
+    <style name="FgOutlinedButton" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="strokeColor">@color/fg_button_stroke</item>
+        <item name="android:textColor">@color/fg_button_text</item>
+        <item name="backgroundTint">@color/fg_button_fill</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 
     <style name="FullscreenTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
@@ -36,34 +54,55 @@
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
     </style>
 
-    <!-- text styles -->
+    <!-- type scale -->
+    <style name="FgDisplay">
+        <item name="android:textColor">@color/fg_text</item>
+        <item name="android:textSize">26sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">-0.01</item>
+    </style>
     <style name="FgTitle">
         <item name="android:textColor">@color/fg_text</item>
-        <item name="android:textSize">20sp</item>
-        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
     </style>
     <style name="FgCardTitle">
         <item name="android:textColor">@color/fg_text</item>
         <item name="android:textSize">16sp</item>
-        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="FgRowTitle">
+        <item name="android:textColor">@color/fg_text</item>
+        <item name="android:textSize">15sp</item>
     </style>
     <style name="FgBody">
         <item name="android:textColor">@color/fg_text_2</item>
         <item name="android:textSize">13sp</item>
-        <item name="android:lineSpacingMultiplier">1.15</item>
+        <item name="android:lineSpacingMultiplier">1.2</item>
+    </style>
+    <style name="FgCaption">
+        <item name="android:textColor">@color/fg_text_3</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:lineSpacingMultiplier">1.2</item>
     </style>
     <style name="FgLabel">
         <item name="android:textColor">@color/fg_text_2</item>
-        <item name="android:textSize">11sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">0.06</item>
         <item name="android:textAllCaps">true</item>
     </style>
-    <style name="FgCard" parent="Widget.Material3.CardView.Filled">
-        <item name="cardBackgroundColor">@color/fg_surface</item>
-        <item name="cardCornerRadius">20dp</item>
-        <item name="strokeColor">@color/fg_stroke</item>
-        <item name="strokeWidth">1dp</item>
-        <item name="cardElevation">0dp</item>
+
+    <style name="FgRailIndicator" parent="Widget.Material3.NavigationRailView.ActiveIndicator">
+        <item name="android:color">#2E5CC8FF</item>
+        <item name="android:width">56dp</item>
+        <item name="android:height">32dp</item>
+    </style>
+    <style name="FgRailLabel" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">12sp</item>
+    </style>
+    <style name="FgRailLabelActive" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 </resources>
