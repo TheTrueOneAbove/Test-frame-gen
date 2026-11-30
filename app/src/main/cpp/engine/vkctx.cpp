@@ -65,6 +65,7 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
     vkGetPhysicalDeviceProperties(phys, &props);
     vkGetPhysicalDeviceMemoryProperties(phys, &memProps);
     caps.apiVersion = props.apiVersion;
+    caps.timestampPeriod = props.limits.timestampPeriod;
     if (VK_API_VERSION_MAJOR(props.apiVersion) == 1 && VK_API_VERSION_MINOR(props.apiVersion) < 1) {
         err = "Device does not support Vulkan 1.1";
         return false;
@@ -83,6 +84,7 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
         if ((qfs[i].queueFlags & need) == need) {
             family = i;
             found = true;
+            caps.timestamps = qfs[i].timestampValidBits > 0;
             break;
         }
     }

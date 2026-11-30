@@ -3,6 +3,7 @@ package io.github.thetrueoneabove.framegen;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 
 /** Persistent user settings. */
 public final class Prefs {
@@ -49,6 +50,70 @@ public final class Prefs {
 
     public void putInt(String key, int v) { sp.edit().putInt(key, v).apply(); }
     public void putBool(String key, boolean v) { sp.edit().putBoolean(key, v).apply(); }
+
+    // --- appearance ---------------------------------------------------------------
+    public static final int THEME_GLASS = 0;
+    public static final int THEME_AMOLED = 1;
+
+    public int theme() { return clamp(sp.getInt("theme", THEME_GLASS), 0, 1); }
+
+    // --- optimized presets ------------------------------------------------------------
+    public static final int PRESET_ELITE = 0;    // Snapdragon 8 Elite (Galaxy S25)
+    public static final int PRESET_BALANCED = 1;
+    public static final int PRESET_SMOOTH = 2;
+    public static final int PRESET_QUALITY = 3;
+    public static final int PRESET_BATTERY = 4;
+    public static final String[] PRESET_NAMES = {
+        "Snapdragon 8 Elite", "Balanced", "Max smoothness", "Best quality", "Battery saver"};
+    public static final String[] PRESET_DETAILS = {
+        "Tuned for Galaxy S25: 65% resolution, LSFG performance, flow 50%, 2x",
+        "80% resolution, LSFG performance, flow 60%, 2x",
+        "75% resolution, flow 50%, 3x (adaptive keeps it within the display rate)",
+        "Full resolution, LSFG quality, flow 75%, 2x - needs a lot of GPU headroom",
+        "50% resolution, flow 35%, 2x - coolest and longest battery"};
+
+    /** Snapdragon 8 Elite family (Galaxy S25 series and similar). */
+    public static boolean isSnapdragon8Elite() {
+        String soc = Build.SOC_MODEL == null ? "" : Build.SOC_MODEL.toUpperCase(java.util.Locale.ROOT);
+        String model = Build.MODEL == null ? "" : Build.MODEL.toUpperCase(java.util.Locale.ROOT);
+        return soc.startsWith("SM8750") || soc.startsWith("SM8850") || model.startsWith("SM-S93");
+    }
+
+    public static String deviceName() {
+        String soc = Build.SOC_MODEL == null || Build.SOC_MODEL.isEmpty() ? "unknown chip" : Build.SOC_MODEL;
+        return Build.MANUFACTURER + " " + Build.MODEL + " (" + soc + ")";
+    }
+
+    public int preset() { return sp.getInt("preset", -1); }
+
+    public void applyPreset(int preset) {
+        int scale, flow, mult, quality;
+        boolean perf;
+        switch (preset) {
+            case PRESET_ELITE: scale = 65; flow = 50; mult = 2; perf = true; quality = 1; break;
+            case PRESET_SMOOTH: scale = 75; flow = 50; mult = 3; perf = true; quality = 1; break;
+            case PRESET_QUALITY: scale = 100; flow = 75; mult = 2; perf = false; quality = 2; break;
+            case PRESET_BATTERY: scale = 50; flow = 35; mult = 2; perf = true; quality = 0; break;
+            default: preset = PRESET_BALANCED; scale = 80; flow = 60; mult = 2; perf = true; quality = 1; break;
+        }
+        sp.edit().putInt("preset", preset).putInt("renderScale", scale).putInt("lsfgFlow", flow)
+                .putInt("multiplier", mult).putBoolean("lsfgPerf", perf).putInt("builtinQuality", quality)
+                .putInt("backend", NativeEngine.BACKEND_AUTO).putBoolean("adaptive", true)
+                .putBoolean("vsync", true).putBoolean("fp16", true).apply();
+    }
+
+    /** First launch of 1.2+: start from the optimized preset for this device. */
+    public boolean applyDefaultPresetOnce() {
+        if (sp.getBoolean("presetDefaulted", false)) return false;
+        applyPreset(isSnapdragon8Elite() ? PRESET_ELITE : PRESET_BALANCED);
+        sp.edit().putBoolean("presetDefaulted", true).apply();
+        return true;
+    }
+
+    /** Any manual change leaves the preset. */
+    public void markCustom() {
+        sp.edit().putInt("preset", -1).apply();
+    }
 
     public void setTarget(String pkg, String activity, String label) {
         sp.edit().putString("targetPackage", pkg).putString("targetActivity", activity)

@@ -66,9 +66,9 @@ public final class NativeEngine {
         if (handle != 0) nativeStop(handle);
     }
 
-    /** realFps, outputFps, processMs, backend (1 LSFG, 2 built-in), frames per real frame, w, h */
+    /** realFps, outputFps, processMs, backend (1 LSFG, 2 built-in), frames per real frame, w, h, gpuMs */
     public synchronized float[] stats() {
-        float[] out = new float[7];
+        float[] out = new float[8];
         if (handle != 0) nativeGetStats(handle, out);
         return out;
     }

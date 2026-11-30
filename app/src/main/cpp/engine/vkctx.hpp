@@ -28,6 +28,8 @@ struct DeviceCaps {
     bool float64 = false;        ///< shaderFloat64 enabled
     bool subgroupCompute = false;///< subgroup ops available in compute shaders
     uint32_t subgroupOps = 0;    ///< VkSubgroupFeatureFlags
+    bool timestamps = false;     ///< queue supports timestamp queries
+    float timestampPeriod = 1.0F;///< ns per timestamp tick
 };
 
 /// Owns the single Vulkan instance/device/queue used by the whole engine.

@@ -49,7 +49,9 @@ final class Hud {
 
     static String format(float[] s, String status) {
         String backend = s[3] == 1 ? "LSFG" : s[3] == 2 ? "Built-in" : "-";
-        return String.format(Locale.US, "%.0f → %.0f fps  ·  %s x%d  ·  %.1f ms  ·  %dx%d\n%s",
-                s[0], s[1], backend, (int) s[4], s[2], (int) s[5], (int) s[6], status);
+        String gpu = s.length > 7 && s[7] > 0 ? String.format(Locale.US, "GPU %.1f ms", s[7]) : "GPU -";
+        return String.format(Locale.US,
+                "game %.0f fps \u2192 %.0f fps  \u00b7  %s x%d  \u00b7  %s  \u00b7  %dx%d%n%s",
+                s[0], s[1], backend, (int) s[4], gpu, (int) s[5], (int) s[6], status);
     }
 }

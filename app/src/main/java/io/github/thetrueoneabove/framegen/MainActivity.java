@@ -95,6 +95,11 @@ public final class MainActivity extends AppCompatActivity {
     // setup page
     private LinearLayout setupColumn;
 
+    // appearance / presets
+    private Glass.LiquidBackground background;
+    private final java.util.List<View> presetRows = new java.util.ArrayList<>();
+    private boolean presetJustApplied;
+
     private final Shizuku.OnRequestPermissionResultListener shizukuListener =
             (code, result) -> runOnUiThread(this::refresh);
     private final Shizuku.OnBinderReceivedListener binderListener = () -> runOnUiThread(this::refresh);
@@ -102,12 +107,16 @@ public final class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
+        if (prefs.theme() == Prefs.THEME_AMOLED) setTheme(R.style.AppTheme_Amoled);
+        super.onCreate(savedInstanceState);
+        presetJustApplied = prefs.applyDefaultPresetOnce();
         ui = new UiKit(this);
         setContentView(R.layout.activity_main);
 
         root = findViewById(R.id.root);
+        background = new Glass.LiquidBackground(this);
+        root.setBackground(background);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
@@ -128,6 +137,11 @@ public final class MainActivity extends AppCompatActivity {
             currentPage = savedInstanceState.getInt("page", R.id.nav_library);
         rail.setSelectedItemId(currentPage);
         showPage(currentPage);
+
+        if (presetJustApplied) {
+            root.post(() -> snack("Applied optimized settings: "
+                    + Prefs.PRESET_NAMES[Math.max(0, prefs.preset())]));
+        }
 
         Shizuku.addRequestPermissionResultListener(shizukuListener);
         Shizuku.addBinderReceivedListenerSticky(binderListener);
@@ -154,7 +168,14 @@ public final class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        background.start();
         refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        background.stop();
+        super.onPause();
     }
 
     // --- navigation ------------------------------------------------------------
@@ -197,6 +218,8 @@ public final class MainActivity extends AppCompatActivity {
 
     private void setupLaunchPanel() {
         launchPanel = findViewById(R.id.launch_panel);
+        launchPanel.setBackground(Glass.panel(this, 26));
+        launchPanel.setClipToOutline(true);
         selIcon = findViewById(R.id.sel_icon);
         selName = findViewById(R.id.sel_name);
         selDetail = findViewById(R.id.sel_detail);
@@ -221,14 +244,24 @@ public final class MainActivity extends AppCompatActivity {
             chip.setTag(m);
             chip.setCheckable(true);
             chip.setCheckedIconVisible(false);
+            int[][] states = {{android.R.attr.state_checked}, {}};
+            boolean amoled = Glass.amoled(this);
+            chip.setChipBackgroundColor(new ColorStateList(states,
+                    new int[] {0x5534D3FF, amoled ? 0xFF0A0A0E : 0x1FFFFFFF}));
+            chip.setChipStrokeColor(new ColorStateList(states,
+                    new int[] {getColor(R.color.fg_accent), amoled ? 0xFF1C1C24 : 0x40FFFFFF}));
+            chip.setChipStrokeWidth(ui.px(1));
+            chip.setTextColor(getColor(R.color.fg_text));
             multiplierChips.addView(chip);
             if (m == prefs.multiplier()) chip.setChecked(true);
         }
         multiplierChips.setOnCheckedStateChangeListener((group, ids) -> {
             if (ids.isEmpty()) return;
             Chip c = group.findViewById(ids.get(0));
-            if (c != null && c.getTag() instanceof Integer) {
+            if (c != null && c.getTag() instanceof Integer && (Integer) c.getTag() != prefs.multiplier()) {
                 prefs.putInt("multiplier", (Integer) c.getTag());
+                prefs.markCustom();
+                updatePresetRows();
                 pushSettings();
                 refresh();
             }
@@ -268,6 +301,8 @@ public final class MainActivity extends AppCompatActivity {
         libraryCount = page.findViewById(R.id.library_count);
         libraryEmpty = page.findViewById(R.id.library_empty);
         gamesChip = page.findViewById(R.id.chip_games);
+        com.google.android.material.textfield.TextInputLayout searchLayout = page.findViewById(R.id.search_layout);
+        searchLayout.setBoxBackgroundColor(Glass.amoled(this) ? 0xFF0A0A0E : 0x14FFFFFF);
         GridLayoutManager glm = new GridLayoutManager(this, 4);
         grid.setLayoutManager(glm);
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -329,9 +364,48 @@ public final class MainActivity extends AppCompatActivity {
     private void buildTuning(LinearLayout p) {
         ui.pageTitle(p, "Tuning", "Changes apply right away, even while a game is running.");
 
+        LinearLayout pre = ui.card(p, R.drawable.ic_nav_tune, "Optimized settings");
+        boolean elite = Prefs.isSnapdragon8Elite();
+        ui.body(pre, "This device: " + Prefs.deviceName()
+                + (elite ? "\nSnapdragon 8 Elite detected \u2014 the 8 Elite preset is recommended." : ""))
+                .setPadding(0, 0, 0, ui.px(8));
+        presetRows.clear();
+        for (int i = 0; i < Prefs.PRESET_NAMES.length; i++) {
+            final int preset = i;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(ui.px(14), ui.px(10), ui.px(14), ui.px(10));
+            row.setBackground(Glass.tile(this));
+            TextView name = new TextView(this);
+            name.setText(Prefs.PRESET_NAMES[i] + (i == Prefs.PRESET_ELITE && elite ? "  \u2605 recommended" : ""));
+            name.setTextAppearance(R.style.FgCardTitle);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            TextView det = new TextView(this);
+            det.setText(Prefs.PRESET_DETAILS[i]);
+            det.setTextAppearance(R.style.FgBody);
+            det.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            row.addView(name);
+            row.addView(det);
+            row.setOnClickListener(v -> applyPreset(preset));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = ui.px(8);
+            pre.addView(row, lp);
+            presetRows.add(row);
+        }
+        updatePresetRows();
+
+        LinearLayout look = ui.card(p, R.drawable.ic_frames, "Appearance");
+        ui.segmented(look, null, new String[] {"Liquid glass", "AMOLED black"}, prefs.theme(), v -> {
+            if (v == prefs.theme()) return;
+            prefs.putInt("theme", v);
+            recreate();
+        });
+
         LinearLayout gen = ui.card(p, R.drawable.ic_frames, "Frame generation");
         ui.segmented(gen, "Generator", new String[] {"Auto", "LSFG", "Built-in"}, prefs.backend(), v -> {
             prefs.putInt("backend", v);
+            customized();
             pushSettings();
             refresh();
         });
@@ -345,6 +419,7 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout cap = ui.card(p, R.drawable.ic_nav_library, "Capture");
         ui.slider(cap, "Capture resolution", 50, 100, 5, prefs.renderScalePercent(), v -> v + "%", v -> {
             prefs.putInt("renderScale", v);
+            customized();
             pushSettings();
         });
         ui.body(cap, "Lower is cheaper. In Shizuku mode this is also the game's own render resolution. "
@@ -353,6 +428,7 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout lsfg = ui.card(p, R.drawable.ic_nav_lsfg, "LSFG");
         ui.slider(lsfg, "Flow scale", 25, 100, 5, prefs.lsfgFlowPercent(), v -> v + "%", v -> {
             prefs.putInt("lsfgFlow", v);
+            customized();
             pushSettings();
         });
         ui.toggle(lsfg, "Performance mode", "Lighter shader set, recommended on phones",
@@ -364,6 +440,7 @@ public final class MainActivity extends AppCompatActivity {
         ui.segmented(builtin, "Motion quality", new String[] {"Fast", "Balanced", "Quality"},
                 prefs.builtinQuality(), v -> {
                     prefs.putInt("builtinQuality", v);
+            customized();
                     pushSettings();
                 });
 
@@ -382,8 +459,35 @@ public final class MainActivity extends AppCompatActivity {
 
     private void setBool(String key, boolean v) {
         prefs.putBool(key, v);
+        if (!"hud".equals(key)) customized();
         pushSettings();
         refresh();
+    }
+
+    /** A manual tuning change leaves the active preset. */
+    private void customized() {
+        prefs.markCustom();
+        updatePresetRows();
+    }
+
+    private void updatePresetRows() {
+        for (int i = 0; i < presetRows.size(); i++) presetRows.get(i).setSelected(prefs.preset() == i);
+    }
+
+    private void applyPreset(int preset) {
+        prefs.applyPreset(preset);
+        // rebuild the tuning page so every control shows the new values
+        View old = pages.remove(R.id.nav_generator);
+        if (old != null) pageContainer.removeView(old);
+        showPage(R.id.nav_generator);
+        for (int i = 0; i < multiplierChips.getChildCount(); i++) {
+            View c = multiplierChips.getChildAt(i);
+            if (c instanceof Chip && Integer.valueOf(prefs.multiplier()).equals(c.getTag()))
+                ((Chip) c).setChecked(true);
+        }
+        pushSettings();
+        refresh();
+        snack("Applied: " + Prefs.PRESET_NAMES[preset]);
     }
 
     // --- LSFG page ---------------------------------------------------------------
@@ -538,7 +642,7 @@ public final class MainActivity extends AppCompatActivity {
         t.setText(text);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         t.setTextColor(getColor(R.color.fg_text));
-        t.setBackgroundResource(R.drawable.bg_pill);
+        t.setBackground(Glass.panel(this, 100));
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setPadding(ui.px(10), ui.px(5), ui.px(12), ui.px(5));
         Drawable dot = getDrawable(R.drawable.bg_dot);
@@ -559,12 +663,19 @@ public final class MainActivity extends AppCompatActivity {
             startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_APPLY));
     }
 
+    private Snackbar styled(String msg) {
+        return Snackbar.make(root, msg, Snackbar.LENGTH_LONG)
+                .setBackgroundTint(Glass.amoled(this) ? 0xFF121218 : 0xF21B2140)
+                .setTextColor(getColor(R.color.fg_text))
+                .setActionTextColor(getColor(R.color.fg_accent));
+    }
+
     private void snack(String msg) {
-        Snackbar.make(root, msg, Snackbar.LENGTH_LONG).show();
+        styled(msg).show();
     }
 
     private void snackWithSetup(String msg) {
-        Snackbar.make(root, msg, Snackbar.LENGTH_LONG).setAction("Setup", v -> go(R.id.nav_setup)).show();
+        styled(msg).setAction("Setup", v -> go(R.id.nav_setup)).show();
     }
 
     private void openUrl(String url) {

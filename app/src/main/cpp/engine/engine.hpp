@@ -46,6 +46,7 @@ struct Stats {
     float realFps = 0;
     float outputFps = 0;
     float processMs = 0;
+    float gpuMs = 0;               ///< GPU time from capture copy to end of generation
     int32_t activeBackend = 0;     ///< 0 none, 1 LSFG, 2 built-in
     int32_t multiplier = 1;
     int32_t width = 0;
@@ -76,9 +77,11 @@ public:
 private:
     struct InFlight {
         VkCommandBuffer cmd = VK_NULL_HANDLE;
+        VkCommandBuffer endCmd = VK_NULL_HANDLE; ///< closes the GPU timing after LSFG
         VkFence fence = VK_NULL_HANDLE;
         AImage* image = nullptr; ///< capture frame read by this submission
         bool pending = false;
+        bool timed = false;      ///< timestamps written for this submission
     };
     struct LsfgState {
         std::unique_ptr<lsfgvk::backend::Instance> instance;
@@ -108,6 +111,7 @@ private:
     bool ensureBackend(uint32_t width, uint32_t height);
     bool ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std::string& err);
     bool ensureBuiltin(uint32_t width, uint32_t height, const Config& cfg, std::string& err);
+    bool finishLsfg(uint32_t width, uint32_t height, size_t generated, const Config& cfg, std::string& err);
     void pace(const std::vector<Presenter::Draw>& draws);
     void countPresent(VkResult r);
     void setStatus(const std::string& s);
@@ -126,6 +130,13 @@ private:
     VkDescriptorPool setPool_ = VK_NULL_HANDLE;
     std::array<InFlight, 2> slots_{};
     uint32_t slotIndex_ = 0;
+    VkQueryPool queryPool_ = VK_NULL_HANDLE;
+    double gpuMsEma_ = 0;
+
+    // adaptive LSFG generation count (only generate frames the display can show)
+    size_t lsfgGenTarget_ = 0;    ///< 0 = multiplier - 1
+    size_t genCandidate_ = 0;
+    std::chrono::steady_clock::time_point genCandidateSince_{};
 
     LsfgState lsfg_;
     BuiltinState builtin_;

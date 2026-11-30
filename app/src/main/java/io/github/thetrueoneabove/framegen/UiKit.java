@@ -15,7 +15,6 @@ import android.widget.TextView;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
-import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
 
@@ -72,20 +71,14 @@ final class UiKit {
 
     /** A rounded card; returns its inner column. */
     LinearLayout card(LinearLayout parent, int iconRes, String title) {
-        MaterialCardView card = new MaterialCardView(ctx, null, com.google.android.material.R.attr.materialCardViewFilledStyle);
-        card.setCardBackgroundColor(color(R.color.fg_surface));
-        card.setRadius(px(20));
-        card.setStrokeColor(color(R.color.fg_stroke));
-        card.setStrokeWidth(px(1));
-        card.setCardElevation(0);
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(px(18), px(16), px(18), px(16));
+        col.setBackground(Glass.panel(ctx, 24));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = px(12);
-        parent.addView(card, lp);
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(px(16), px(14), px(16), px(14));
-        card.addView(col);
+        parent.addView(col, lp);
         if (title != null) {
             LinearLayout head = new LinearLayout(ctx);
             head.setOrientation(LinearLayout.HORIZONTAL);
