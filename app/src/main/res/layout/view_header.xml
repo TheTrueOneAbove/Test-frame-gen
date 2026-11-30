@@ -5,53 +5,41 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
+    android:minHeight="60dp"
     android:orientation="horizontal"
-    android:paddingStart="16dp"
-    android:paddingTop="10dp"
+    android:paddingStart="20dp"
+    android:paddingTop="8dp"
     android:paddingEnd="16dp"
-    android:paddingBottom="6dp">
+    android:paddingBottom="8dp">
 
     <ImageView
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:background="@drawable/bg_icon_badge"
+        android:id="@+id/header_mark"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
         android:contentDescription="@null"
         android:padding="6dp"
         android:src="@drawable/ic_frames"
-        app:tint="@color/fg_accent" />
+        app:tint="@color/fg_on_accent" />
 
-    <LinearLayout
+    <TextView
+        style="@style/FgTitle"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
         android:layout_weight="1"
-        android:orientation="vertical">
+        android:text="@string/app_name" />
 
-        <TextView
-            style="@style/FgTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/app_name" />
-
-        <TextView
-            android:id="@+id/header_subtitle"
-            style="@style/FgBody"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textSize="12sp" />
-    </LinearLayout>
-
-    <HorizontalScrollView
+    <TextView
+        android:id="@+id/header_status"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/status_pills"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
+        android:layout_height="32dp"
+        android:drawablePadding="8dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center_vertical"
+        android:maxLines="1"
+        android:paddingStart="12dp"
+        android:paddingEnd="14dp"
+        android:textColor="@color/fg_text"
+        android:textSize="13sp" />
 </LinearLayout>

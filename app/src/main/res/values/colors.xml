@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="fg_bg_top">#FF0A0E1A</color>
-    <color name="fg_bg_bottom">#FF111833</color>
-    <color name="fg_surface">#E61A2238</color>
-    <color name="fg_surface_solid">#FF1A2238</color>
-    <color name="fg_surface_high">#FF222C47</color>
-    <color name="fg_stroke">#FF2A3555</color>
-    <color name="fg_accent">#FF34D3FF</color>
-    <color name="fg_accent_2">#FF8B5CF6</color>
-    <color name="fg_on_accent">#FF061018</color>
-    <color name="fg_text">#FFEAF0FF</color>
-    <color name="fg_text_2">#FF8F9BB8</color>
-    <color name="fg_ok">#FF34D399</color>
-    <color name="fg_warn">#FFFBBF24</color>
-    <color name="fg_bad">#FFF87171</color>
+    <color name="fg_bg_top">#FF06080F</color>
+    <color name="fg_surface_solid">#FF121726</color>
+    <color name="fg_surface_high">#FF1A2133</color>
+    <color name="fg_accent">#FF5CC8FF</color>
+    <color name="fg_accent_2">#FF8E7CFF</color>
+    <color name="fg_on_accent">#FF03131F</color>
+    <color name="fg_text">#FFF2F4F8</color>
+    <color name="fg_text_2">#FF9AA3B5</color>
+    <color name="fg_text_3">#FF6B7385</color>
+    <color name="fg_divider">#1AFFFFFF</color>
+    <color name="fg_ok">#FF3DDC97</color>
+    <color name="fg_warn">#FFF5B94A</color>
+    <color name="fg_bad">#FFFF6B6B</color>
 </resources>

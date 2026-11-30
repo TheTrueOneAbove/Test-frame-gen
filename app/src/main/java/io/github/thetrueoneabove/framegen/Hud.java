@@ -16,11 +16,18 @@ final class Hud {
     private final NativeEngine engine;
     private boolean running;
 
+    /** Most recent read-out (also after a session ended) for the assistant's diagnostics. */
+    static volatile String lastReport;
+    static volatile long lastReportAt;
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
             if (!running) return;
-            view.setText(format(engine.stats(), engine.status()));
+            String report = format(engine.stats(), engine.status());
+            lastReport = report;
+            lastReportAt = System.currentTimeMillis();
+            view.setText(report);
             handler.postDelayed(this, 500);
         }
     };

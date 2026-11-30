@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.thetrueoneabove.framegen;
+
+import android.os.Build;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+
+/** The FrameGen actions the assistant may take, and the system prompt that explains them. */
+final class AiTools implements AiClient.Tools {
+    /** What the tools need from the app. All calls happen on the main thread. */
+    interface Host {
+        Prefs prefs();
+
+        /** Launchable apps, or null while the library is still loading. */
+        List<AppLibrary.App> apps();
+
+        void selectApp(AppLibrary.App app);
+
+        void openPage(String page);
+
+        /** Settings changed: refresh the UI and push them to a running session. */
+        void settingsChanged();
+
+        /** Setup state: shizuku, accessibility overlay, overlay permission, notifications. */
+        JSONObject setupStatus() throws JSONException;
+
+        boolean lsfgImported();
+
+        float displayRefreshRate();
+    }
+
+    static final String[] PRESET_IDS = {"snapdragon_8_elite", "balanced", "max_smoothness", "best_quality",
+        "battery_saver"};
+    private static final String[] GENERATORS = {"auto", "lsfg", "builtin"};
+    private static final String[] QUALITIES = {"fast", "balanced", "quality"};
+    private static final String[] ORIENTATIONS = {"landscape", "portrait", "current"};
+    private static final String[] PAGES = {"library", "tuning", "lsfg", "setup", "about"};
+
+    private final Host host;
+
+    /** Tool definitions (they do not depend on the host). */
+    static final JSONArray SPECS = new AiTools(null).specs();
+
+    AiTools(Host host) {
+        this.host = host;
+    }
+
+    static String systemPrompt() {
+        return "You are the assistant inside FrameGen, an Android app that adds frame generation to games. "
+                + "You help the user get smooth, stable frame rates: explain settings, diagnose low FPS, check "
+                + "what still needs setting up, and change FrameGen's settings for them.\n\n"
+                + "How FrameGen works:\n"
+                + "- It captures the game's frames and inserts generated frames between them. The multiplier "
+                + "(2x-6x) is output frames per real frame; adaptive pacing never queues more frames than the "
+                + "display can show.\n"
+                + "- Generators: LSFG (Lossless Scaling Frame Generation 3.1, best quality, available only after "
+                + "the user imports Lossless.dll from their own purchased copy of Lossless Scaling on Steam) "
+                + "and Built-in (a lighter motion-compensated interpolator that always works). Auto uses LSFG "
+                + "when imported.\n"
+                + "- Modes: Shizuku runs the game on a private virtual display (lowest latency, no capture dialog, "
+                + "needs the Shizuku app running and permission granted; the capture resolution is also the "
+                + "game's render resolution). Screen capture uses Android's single-app screen sharing plus an "
+                + "overlay (the accessibility overlay is best; 'display over other apps' is a fallback capped at "
+                + "80% opacity).\n"
+                + "- Cost drivers, biggest first: capture resolution, LSFG flow scale, LSFG quality mode "
+                + "(performance mode is much cheaper), multiplier. Low base FPS (below ~30) gives poor results; "
+                + "lowering resolution usually helps more than anything else. Phones throttle when hot.\n"
+                + "- Presets: snapdragon_8_elite (Galaxy S25 class: 65% resolution, LSFG performance, flow 50%, "
+                + "2x), balanced (80%, flow 60%, 2x), max_smoothness (75%, flow 50%, 3x), best_quality "
+                + "(100%, LSFG quality, flow 75%, 2x - needs lots of GPU headroom), battery_saver (50%, flow 35%, "
+                + "2x).\n\n"
+                + "Rules:\n"
+                + "- Call get_status before giving device-specific advice or diagnosing a problem.\n"
+                + "- Change settings with the tools when the user asks for it or agrees; say briefly what you "
+                + "changed. Settings apply immediately, even during a running session.\n"
+                + "- You cannot start frame generation, grant permissions or import files: tell the user which "
+                + "button to press (Launch button, Setup page, LSFG page).\n"
+                + "- Never help obtain Lossless.dll other than from the user's own Lossless Scaling purchase.\n"
+                + "- Be concise and practical: short paragraphs or a few bullet points, no tables, no headings.";
+    }
+
+    // --- tool specs -------------------------------------------------------------------------
+
+    @Override
+    public JSONArray specs() {
+        try {
+            JSONArray a = new JSONArray();
+            a.put(spec("get_status",
+                    "Returns the device, the current FrameGen settings, the selected game, setup state (Shizuku, "
+                            + "overlay permissions), whether LSFG is imported and live/last-session performance stats.",
+                    obj()));
+            a.put(spec("apply_preset",
+                    "Applies one of FrameGen's optimized presets (resolution, LSFG flow/mode, multiplier, generator).",
+                    obj().put("preset", enumProp("Preset to apply.", PRESET_IDS))
+                            .put("__required", new JSONArray().put("preset"))));
+            JSONObject settings = obj()
+                    .put("mode", enumProp("Capture mode.", new String[] {"screen_capture", "shizuku"}))
+                    .put("generator", enumProp("Frame generator.", GENERATORS))
+                    .put("multiplier", intProp("Output frames per real frame.", 2, 6))
+                    .put("render_scale_percent", intProp("Capture resolution in % of the screen.", 50, 100))
+                    .put("lsfg_flow_scale_percent", intProp("LSFG optical flow resolution in %.", 25, 100))
+                    .put("lsfg_performance_mode", boolProp("LSFG performance shader set (cheaper)."))
+                    .put("fp16", boolProp("Allow FP16 shaders."))
+                    .put("builtin_quality", enumProp("Built-in generator motion quality.", QUALITIES))
+                    .put("adaptive_pacing", boolProp("Never queue more frames than the display shows."))
+                    .put("performance_overlay", boolProp("Show the fps / GPU time overlay."))
+                    .put("vsync_align", boolProp("Align presentation to vsync."))
+                    .put("pre_rotation", boolProp("Swapchain pre-rotation."))
+                    .put("shizuku_orientation", enumProp("Virtual display orientation in Shizuku mode.", ORIENTATIONS))
+                    .put("restart_game_on_launch", boolProp("Restart the game when launching in Shizuku mode."));
+            a.put(spec("update_settings",
+                    "Changes individual FrameGen settings. Only include the settings you want to change.", settings));
+            a.put(spec("list_apps",
+                    "Lists installed launchable apps (label, package, whether Android marks it as a game).",
+                    obj().put("query", new JSONObject().put("type", "string")
+                                    .put("description", "Optional case-insensitive filter on name or package."))
+                            .put("games_only", boolProp("Only apps marked as games."))));
+            a.put(spec("select_app", "Selects the game FrameGen will launch.",
+                    obj().put("package", new JSONObject().put("type", "string").put("description", "Package name."))
+                            .put("__required", new JSONArray().put("package"))));
+            a.put(spec("open_page", "Shows a page of the FrameGen app to the user.",
+                    obj().put("page", enumProp("Page to open.", PAGES))
+                            .put("__required", new JSONArray().put("page"))));
+            return a;
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static JSONObject obj() {
+        return new JSONObject();
+    }
+
+    private static JSONObject spec(String name, String description, JSONObject props) throws JSONException {
+        JSONArray required = props.optJSONArray("__required");
+        props.remove("__required");
+        JSONObject schema = new JSONObject().put("type", "object").put("properties", props);
+        if (required != null) schema.put("required", required);
+        return new JSONObject().put("name", name).put("description", description).put("schema", schema);
+    }
+
+    private static JSONObject enumProp(String description, String[] values) throws JSONException {
+        JSONArray e = new JSONArray();
+        for (String v : values) e.put(v);
+        return new JSONObject().put("type", "string").put("enum", e).put("description", description);
+    }
+
+    private static JSONObject intProp(String description, int min, int max) throws JSONException {
+        return new JSONObject().put("type", "integer").put("minimum", min).put("maximum", max)
+                .put("description", description);
+    }
+
+    private static JSONObject boolProp(String description) throws JSONException {
+        return new JSONObject().put("type", "boolean").put("description", description);
+    }
+
+    // --- execution ----------------------------------------------------------------------------
+
+    @Override
+    public AiClient.ToolOutcome run(String name, JSONObject input) {
+        try {
+            switch (name) {
+                case "get_status": return ok(status(), null);
+                case "apply_preset": return applyPreset(input);
+                case "update_settings": return updateSettings(input);
+                case "list_apps": return listApps(input);
+                case "select_app": return selectApp(input);
+                case "open_page": return openPage(input);
+                default: return fail("unknown tool " + name);
+            }
+        } catch (JSONException e) {
+            return fail("internal error: " + e.getMessage());
+        }
+    }
+
+    private static AiClient.ToolOutcome ok(JSONObject json, String summary) {
+        return new AiClient.ToolOutcome(json.toString(), summary, false);
+    }
+
+    private static AiClient.ToolOutcome fail(String message) {
+        return new AiClient.ToolOutcome(JSONObject.quote(message), null, true);
+    }
+
+    JSONObject status() throws JSONException {
+        Prefs p = host.prefs();
+        JSONObject device = new JSONObject()
+                .put("model", Build.MANUFACTURER + " " + Build.MODEL)
+                .put("soc", Build.SOC_MODEL)
+                .put("snapdragon_8_elite", Prefs.isSnapdragon8Elite())
+                .put("android", Build.VERSION.RELEASE)
+                .put("display_refresh_hz", Math.round(host.displayRefreshRate()));
+        JSONObject s = new JSONObject()
+                .put("mode", p.mode() == Prefs.MODE_SHIZUKU ? "shizuku" : "screen_capture")
+                .put("generator", GENERATORS[Prefs.clamp(p.backend(), 0, 2)])
+                .put("multiplier", p.multiplier())
+                .put("render_scale_percent", p.renderScalePercent())
+                .put("lsfg_flow_scale_percent", p.lsfgFlowPercent())
+                .put("lsfg_performance_mode", p.lsfgPerformance())
+                .put("fp16", p.allowFp16())
+                .put("builtin_quality", QUALITIES[p.builtinQuality()])
+                .put("adaptive_pacing", p.adaptive())
+                .put("performance_overlay", p.showHud())
+                .put("vsync_align", p.vsyncAlign())
+                .put("pre_rotation", p.preRotate())
+                .put("shizuku_orientation", ORIENTATIONS[p.orientation()])
+                .put("restart_game_on_launch", p.restartApp())
+                .put("active_preset", p.preset() >= 0 && p.preset() < PRESET_IDS.length
+                        ? PRESET_IDS[p.preset()] : "custom");
+        JSONObject o = new JSONObject()
+                .put("device", device)
+                .put("settings", s)
+                .put("selected_app", p.targetPackage().isEmpty() ? JSONObject.NULL
+                        : new JSONObject().put("label", p.targetLabel()).put("package", p.targetPackage()))
+                .put("lsfg_imported", host.lsfgImported())
+                .put("running", MainActivity.sessionRunning())
+                .put("setup", host.setupStatus());
+        String report = Hud.lastReport;
+        if (report != null) {
+            long ageS = (System.currentTimeMillis() - Hud.lastReportAt) / 1000;
+            o.put("performance", new JSONObject().put("overlay_text", report).put("seconds_ago", ageS)
+                    .put("note", "format: game fps -> output fps, generator xN, GPU ms per real frame, capture size, status"));
+        } else {
+            o.put("performance", "no stats yet (shown once a session ran with the performance overlay on)");
+        }
+        return o;
+    }
+
+    private AiClient.ToolOutcome applyPreset(JSONObject in) throws JSONException {
+        String id = in.optString("preset", "");
+        for (int i = 0; i < PRESET_IDS.length; i++) {
+            if (PRESET_IDS[i].equals(id)) {
+                host.prefs().applyPreset(i);
+                host.settingsChanged();
+                return ok(new JSONObject().put("ok", true).put("applied", id),
+                        "Applied preset: " + Prefs.PRESET_NAMES[i]);
+            }
+        }
+        return fail("unknown preset '" + id + "', use one of " + String.join(", ", PRESET_IDS));
+    }
+
+    private AiClient.ToolOutcome updateSettings(JSONObject in) throws JSONException {
+        Prefs p = host.prefs();
+        List<String> changed = new ArrayList<>();
+        JSONArray rejected = new JSONArray();
+        boolean tuning = false;
+        Iterator<String> keys = in.keys();
+        while (keys.hasNext()) {
+            String k = keys.next();
+            Object v = in.get(k);
+            String err = null;
+            switch (k) {
+                case "mode": {
+                    int m = indexOf(new String[] {"screen_capture", "shizuku"}, v);
+                    if (m < 0) err = "expected screen_capture or shizuku";
+                    else { p.putInt("mode", m == 1 ? Prefs.MODE_SHIZUKU : Prefs.MODE_PROJECTION); changed.add("mode " + v); }
+                    break;
+                }
+                case "generator": {
+                    int g = indexOf(GENERATORS, v);
+                    if (g < 0) err = "expected auto, lsfg or builtin";
+                    else { p.putInt("backend", g); changed.add("generator " + v); tuning = true; }
+                    break;
+                }
+                case "multiplier": err = putRange(p, "multiplier", v, 2, 6, changed, "multiplier %dx"); tuning |= err == null; break;
+                case "render_scale_percent": err = putRange(p, "renderScale", v, 50, 100, changed, "resolution %d%%"); tuning |= err == null; break;
+                case "lsfg_flow_scale_percent": err = putRange(p, "lsfgFlow", v, 25, 100, changed, "flow scale %d%%"); tuning |= err == null; break;
+                case "lsfg_performance_mode": err = putBool(p, "lsfgPerf", v, changed, "LSFG performance mode"); tuning |= err == null; break;
+                case "fp16": err = putBool(p, "fp16", v, changed, "FP16"); tuning |= err == null; break;
+                case "builtin_quality": {
+                    int q = indexOf(QUALITIES, v);
+                    if (q < 0) err = "expected fast, balanced or quality";
+                    else { p.putInt("builtinQuality", q); changed.add("built-in quality " + v); tuning = true; }
+                    break;
+                }
+                case "adaptive_pacing": err = putBool(p, "adaptive", v, changed, "adaptive pacing"); tuning |= err == null; break;
+                case "performance_overlay": err = putBool(p, "hud", v, changed, "performance overlay"); break;
+                case "vsync_align": err = putBool(p, "vsync", v, changed, "vsync alignment"); tuning |= err == null; break;
+                case "pre_rotation": err = putBool(p, "preRotate", v, changed, "pre-rotation"); tuning |= err == null; break;
+                case "shizuku_orientation": {
+                    int o = indexOf(ORIENTATIONS, v);
+                    if (o < 0) err = "expected landscape, portrait or current";
+                    else { p.putInt("orientation", o); changed.add("orientation " + v); }
+                    break;
+                }
+                case "restart_game_on_launch": err = putBool(p, "restartApp", v, changed, "restart on launch"); break;
+                default: err = "unknown setting";
+            }
+            if (err != null) rejected.put(new JSONObject().put("setting", k).put("error", err));
+        }
+        if (tuning) p.markCustom();
+        if (!changed.isEmpty()) host.settingsChanged();
+        JSONObject res = new JSONObject().put("ok", rejected.length() == 0).put("changed", new JSONArray(changed));
+        if (rejected.length() > 0) res.put("rejected", rejected);
+        String summary = changed.isEmpty() ? null : "Changed " + String.join(", ", changed);
+        return new AiClient.ToolOutcome(res.toString(), summary, changed.isEmpty() && rejected.length() > 0);
+    }
+
+    private static int indexOf(String[] values, Object v) {
+        if (!(v instanceof String)) return -1;
+        for (int i = 0; i < values.length; i++) if (values[i].equalsIgnoreCase((String) v)) return i;
+        return -1;
+    }
+
+    private static String putRange(Prefs p, String key, Object v, int lo, int hi, List<String> changed, String fmt) {
+        if (!(v instanceof Number)) return "expected an integer " + lo + "-" + hi;
+        double d = ((Number) v).doubleValue();
+        if (d < lo || d > hi || d != Math.rint(d)) return "must be an integer from " + lo + " to " + hi;
+        p.putInt(key, (int) d);
+        changed.add(String.format(Locale.US, fmt, (int) d));
+        return null;
+    }
+
+    private static String putBool(Prefs p, String key, Object v, List<String> changed, String label) {
+        if (!(v instanceof Boolean)) return "expected true or false";
+        p.putBool(key, (Boolean) v);
+        changed.add(label + ((Boolean) v ? " on" : " off"));
+        return null;
+    }
+
+    private AiClient.ToolOutcome listApps(JSONObject in) throws JSONException {
+        List<AppLibrary.App> apps = host.apps();
+        if (apps == null) return fail("the app list is still loading, try again in a moment");
+        String q = in.optString("query", "").trim().toLowerCase(Locale.ROOT);
+        boolean games = in.optBoolean("games_only", false);
+        JSONArray out = new JSONArray();
+        int total = 0;
+        for (AppLibrary.App a : apps) {
+            if (games && !a.game) continue;
+            if (!q.isEmpty() && !a.label.toLowerCase(Locale.ROOT).contains(q)
+                    && !a.pkg.toLowerCase(Locale.ROOT).contains(q)) continue;
+            total++;
+            if (out.length() < 80) {
+                out.put(new JSONObject().put("label", a.label).put("package", a.pkg).put("game", a.game));
+            }
+        }
+        return ok(new JSONObject().put("apps", out).put("total", total), null);
+    }
+
+    private AiClient.ToolOutcome selectApp(JSONObject in) throws JSONException {
+        String pkg = in.optString("package", "");
+        List<AppLibrary.App> apps = host.apps();
+        if (apps == null) return fail("the app list is still loading, try again in a moment");
+        for (AppLibrary.App a : apps) {
+            if (a.pkg.equals(pkg)) {
+                host.selectApp(a);
+                return ok(new JSONObject().put("ok", true).put("selected", a.label), "Selected " + a.label);
+            }
+        }
+        return fail("no launchable app with package '" + pkg + "' - use list_apps to find it");
+    }
+
+    private AiClient.ToolOutcome openPage(JSONObject in) throws JSONException {
+        String page = in.optString("page", "");
+        if (indexOf(PAGES, page) < 0) return fail("unknown page");
+        host.openPage(page.toLowerCase(Locale.ROOT));
+        return ok(new JSONObject().put("ok", true), "Opened " + page);
+    }
+}

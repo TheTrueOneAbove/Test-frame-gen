@@ -17,6 +17,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.text.Collator;
@@ -75,6 +76,8 @@ final class AppLibrary {
     static void icon(ImageView view, String pkg) {
         Drawable cached = ICONS.get(pkg);
         view.setTag(pkg);
+        view.animate().cancel();
+        view.setAlpha(1f);
         if (cached != null) {
             view.setImageDrawable(cached);
             return;
@@ -91,7 +94,12 @@ final class AppLibrary {
             ICONS.put(pkg, d);
             Drawable icon = d;
             MAIN.post(() -> {
-                if (pkg.equals(view.getTag())) view.setImageDrawable(icon);
+                if (!pkg.equals(view.getTag())) return;
+                view.setImageDrawable(icon);
+                if (!Glass.reduceMotion()) {
+                    view.setAlpha(0f);
+                    view.animate().alpha(1f).setDuration(160).start();
+                }
             });
         });
     }
@@ -108,6 +116,7 @@ final class AppLibrary {
         private String selected;
         private String query = "";
         private boolean gamesOnly;
+        private static final Object SELECTION = new Object();
 
         Adapter(Listener listener) {
             this.listener = listener;
@@ -135,8 +144,24 @@ final class AppLibrary {
         }
 
         void setSelected(String pkg) {
+            String old = selected;
             selected = pkg;
-            notifyDataSetChanged();
+            if (gamesOnly) {
+                refilter(); // a non-game selection stays visible in the games filter
+            }
+            notifySelection(old);
+            notifySelection(pkg);
+        }
+
+        private void notifySelection(String pkg) {
+            if (pkg == null) return;
+            for (int i = 0; i < shown.size(); i++) {
+                if (shown.get(i).pkg.equals(pkg)) notifyItemChanged(i, SELECTION);
+            }
+        }
+
+        boolean gamesOnly() {
+            return gamesOnly;
         }
 
         int shownCount() {
@@ -144,14 +169,39 @@ final class AppLibrary {
         }
 
         private void refilter() {
-            shown.clear();
+            List<App> next = new ArrayList<>();
             for (App a : all) {
                 if (gamesOnly && !a.game && !a.pkg.equals(selected)) continue;
                 if (!query.isEmpty() && !a.label.toLowerCase(Locale.ROOT).contains(query)
                         && !a.pkg.toLowerCase(Locale.ROOT).contains(query)) continue;
-                shown.add(a);
+                next.add(a);
             }
-            notifyDataSetChanged();
+            List<App> prev = new ArrayList<>(shown);
+            DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+                @Override
+                public int getOldListSize() {
+                    return prev.size();
+                }
+
+                @Override
+                public int getNewListSize() {
+                    return next.size();
+                }
+
+                @Override
+                public boolean areItemsTheSame(int o, int n) {
+                    return prev.get(o).pkg.equals(next.get(n).pkg)
+                            && prev.get(o).activity.equals(next.get(n).activity);
+                }
+
+                @Override
+                public boolean areContentsTheSame(int o, int n) {
+                    return prev.get(o).label.equals(next.get(n).label);
+                }
+            }, false);
+            shown.clear();
+            shown.addAll(next);
+            diff.dispatchUpdatesTo(this);
         }
 
         @NonNull
@@ -159,7 +209,22 @@ final class AppLibrary {
         public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_app, parent, false);
             v.setBackground(Glass.tile(parent.getContext()));
+            android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
+            mask.setColor(0xFFFFFFFF);
+            mask.setCornerRadius(22 * parent.getResources().getDisplayMetrics().density);
+            v.setForeground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x24FFFFFF), null, mask));
+            Glass.pressable(v);
             return new Holder(v);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull Holder h, int position, @NonNull List<Object> payloads) {
+            if (payloads.contains(SELECTION)) {
+                h.itemView.setSelected(shown.get(position).pkg.equals(selected));
+                return;
+            }
+            onBindViewHolder(h, position);
         }
 
         @Override
@@ -169,8 +234,8 @@ final class AppLibrary {
             icon(h.icon, a.pkg);
             h.itemView.setSelected(a.pkg.equals(selected));
             h.itemView.setOnClickListener(v -> {
-                selected = a.pkg;
-                notifyDataSetChanged();
+                if (a.pkg.equals(selected)) return;
+                setSelected(a.pkg);
                 listener.onSelected(a);
             });
         }

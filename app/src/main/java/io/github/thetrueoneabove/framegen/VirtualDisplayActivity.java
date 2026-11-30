@@ -58,6 +58,25 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
     private boolean launched;
     private SurfaceHolder pendingHolder;
 
+    /** The running Shizuku session, if any (main thread only). */
+    private static java.lang.ref.WeakReference<VirtualDisplayActivity> active = new java.lang.ref.WeakReference<>(null);
+
+    static boolean isRunning() {
+        return active.get() != null;
+    }
+
+    /** Pushes changed settings into the running session. */
+    static void applyLive() {
+        VirtualDisplayActivity a = active.get();
+        if (a != null && a.engine != null) a.engine.applySettings(a.prefs, a.bypass);
+    }
+
+    /** Ends the running session (the game returns to the main screen). */
+    static void stopLive() {
+        VirtualDisplayActivity a = active.get();
+        if (a != null) a.finish();
+    }
+
     private final ServiceConnection connection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -157,6 +176,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
 
         ShizukuHelper.bind(this, ShizukuHelper.TAG_SESSION, connection);
         bound = true;
+        active = new java.lang.ref.WeakReference<>(this);
     }
 
     private void hideSystemBars() {
@@ -310,6 +330,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
 
     @Override
     protected void onDestroy() {
+        if (active.get() == this) active.clear();
         if (hud != null) hud.stop();
         if (engine != null) {
             engine.stop();

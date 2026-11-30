@@ -2,7 +2,7 @@
 <com.google.android.material.button.MaterialButtonToggleGroup xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/mode_group"
-    android:layout_width="wrap_content"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
     app:selectionRequired="true"
     app:singleSelection="true">
@@ -10,16 +10,18 @@
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btn_mode_capture"
         style="?attr/materialButtonOutlinedStyle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="0dp"
+        android:layout_height="42dp"
+        android:layout_weight="1"
         android:text="@string/mode_capture"
-        android:textSize="12sp" />
+        android:textSize="13sp" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btn_mode_shizuku"
         style="?attr/materialButtonOutlinedStyle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="0dp"
+        android:layout_height="42dp"
+        android:layout_weight="1"
         android:text="@string/mode_shizuku"
-        android:textSize="12sp" />
+        android:textSize="13sp" />
 </com.google.android.material.button.MaterialButtonToggleGroup>

@@ -13,9 +13,10 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.PixelCopy;
 import android.view.View;
-
-import org.robolectric.RuntimeEnvironment;
 
 import com.google.android.material.navigationrail.NavigationRailView;
 
@@ -23,6 +24,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
@@ -31,8 +33,14 @@ import org.robolectric.shadows.ShadowPackageManager;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.lang.reflect.Field;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
-/** Renders the launcher UI to PNGs (build/screens) for visual review. */
+/**
+ * Renders the UI to PNGs (build/screens) for visual review. Uses the real hardware renderer
+ * (PixelCopy) when available so the AGSL liquid glass is visible, else a software draw.
+ */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ScreenshotTest {
@@ -46,6 +54,12 @@ public class ScreenshotTest {
         {"com.example.puzzle", "Prism Puzzle", "#FFEC4899", "game"},
         {"com.example.notes", "Notes", "#FF64748B", "app"},
     };
+
+    /** Robolectric fires vsync instantly: run with animations off (the reduce-motion path). */
+    @org.junit.Before
+    public void disableAnimations() throws Exception {
+        android.animation.ValueAnimator.class.getMethod("setDurationScale", float.class).invoke(null, 0f);
+    }
 
     private void installApps() {
         ShadowPackageManager spm = shadowOf(RuntimeEnvironment.getApplication().getPackageManager());
@@ -73,75 +87,156 @@ public class ScreenshotTest {
             spm.addResolveInfoForIntent(main, ri);
             spm.addActivityIfNotPresent(new ComponentName(a[0], a[0] + ".MainActivity"));
         }
-        new Prefs(RuntimeEnvironment.getApplication()).setTarget(
-                APPS[0][0], APPS[0][0] + ".MainActivity", APPS[0][1]);
+        Prefs prefs = new Prefs(RuntimeEnvironment.getApplication());
+        prefs.setTarget(APPS[0][0], APPS[0][0] + ".MainActivity", APPS[0][1]);
+        // skip the first-launch snackbar so it doesn't cover the shots
+        prefs.applyPreset(Prefs.PRESET_ELITE);
+        prefs.putBool("presetDefaulted", true);
     }
 
     private static void settle() throws InterruptedException {
         for (int i = 0; i < 20; i++) {
             ShadowLooper.idleMainLooper();
-            Thread.sleep(50);
+            Thread.sleep(40);
         }
     }
 
-    private static void shoot(View root, String name) throws Exception {
-        root.measure(View.MeasureSpec.makeMeasureSpec(root.getWidth(), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(root.getHeight(), View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, root.getWidth(), root.getHeight());
-        Bitmap bmp = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bmp);
-        root.getRootView().getBackground().draw(c);
-        root.draw(c);
+    private static void shoot(MainActivity act, String name) throws Exception {
+        View decor = act.getWindow().getDecorView();
+        int w = decor.getWidth(), h = decor.getHeight();
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        AtomicInteger result = new AtomicInteger(-1);
+        boolean hw = false;
+        try {
+            PixelCopy.request(act.getWindow(), bmp, result::set, new Handler(Looper.getMainLooper()));
+            for (int i = 0; i < 20 && result.get() < 0; i++) {
+                ShadowLooper.idleMainLooper();
+                Thread.sleep(20);
+            }
+            hw = result.get() == PixelCopy.SUCCESS;
+        } catch (RuntimeException e) {
+            hw = false;
+        }
+        if (!hw) {
+            decor.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            decor.layout(0, 0, w, h);
+            bmp.eraseColor(Color.BLACK);
+            decor.draw(new Canvas(bmp));
+        }
         File dir = new File("build/screens");
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
         }
+        System.out.println("screenshot " + name + (hw ? " (hardware)" : " (software)"));
     }
 
-    private void capture(String prefix) throws Exception {
-        capture(prefix, Prefs.THEME_GLASS);
-    }
+    private ActivityController<MainActivity> controller;
 
-    private void capture(String prefix, int theme) throws Exception {
+    private MainActivity start(int theme) throws Exception {
         installApps();
         new Prefs(RuntimeEnvironment.getApplication()).putInt("theme", theme);
-        ActivityController<MainActivity> ctl = Robolectric.buildActivity(MainActivity.class).setup();
+        controller = Robolectric.buildActivity(MainActivity.class).setup();
         settle();
-        MainActivity act = ctl.get();
-        View decor = act.getWindow().getDecorView();
+        return controller.get();
+    }
+
+    private void capturePages(String prefix, int theme) throws Exception {
+        MainActivity act = start(theme);
         NavigationRailView rail = act.findViewById(R.id.nav_rail);
         int[] pages = {R.id.nav_library, R.id.nav_generator, R.id.nav_lsfg, R.id.nav_setup, R.id.nav_about};
         String[] names = {"library", "tuning", "lsfg", "setup", "about"};
         for (int i = 0; i < pages.length; i++) {
             rail.setSelectedItemId(pages[i]);
             settle();
-            shoot(decor, prefix + "_" + names[i]);
+            shoot(act, prefix + "_" + names[i]);
         }
+    }
+
+    /** Puts a finished conversation into the session so the chat can be rendered offline. */
+    @SuppressWarnings("unchecked")
+    private static void fakeConversation() throws Exception {
+        AiSession s = AiSession.INSTANCE;
+        s.clear();
+        Field f = AiSession.class.getDeclaredField("items");
+        f.setAccessible(true);
+        List<AiSession.Item> items = (List<AiSession.Item>) f.get(s);
+        items.add(new AiSession.Item(AiSession.Kind.USER, "My game runs at about 40 fps. What should I change?",
+                null, false));
+        items.add(new AiSession.Item(AiSession.Kind.ACTION, "Applied preset: Snapdragon 8 Elite", null, false));
+        items.add(new AiSession.Item(AiSession.Kind.ASSISTANT, "Your Galaxy S25 has plenty of headroom, so I "
+                + "applied the **Snapdragon 8 Elite** preset:\n\n- 65% capture resolution\n- LSFG performance "
+                + "mode with `flow 50%`\n- 2× multiplier, so 40 fps becomes 80 fps\n\nIf it still stutters, "
+                + "try Shizuku mode for lower latency.", null, false));
+    }
+
+    private void captureAssistant(String prefix) throws Exception {
+        AiSettings ai = new AiSettings(RuntimeEnvironment.getApplication());
+        ai.setProvider(AiProvider.ANTHROPIC);
+        ai.setKey(AiProvider.ANTHROPIC, "sk-ant-test-key");
+        AiSession.INSTANCE.clear();
+        MainActivity act = start(Prefs.THEME_GLASS);
+        act.findViewById(R.id.btn_ai).performClick();
+        settle();
+        Thread.sleep(500);
+        settle();
+        shoot(act, prefix + "_assistant_empty");
+        fakeConversation();
+        controller.recreate();
+        settle();
+        MainActivity again = controller.get();
+        if (!again.findViewById(R.id.overlay).isShown()) again.findViewById(R.id.btn_ai).performClick();
+        settle();
+        Thread.sleep(500);
+        settle();
+        shoot(again, prefix + "_assistant_chat");
+        AiSession.INSTANCE.clear();
+        ai.setKey(AiProvider.ANTHROPIC, "");
     }
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
     public void portrait() throws Exception {
-        capture("portrait");
+        capturePages("portrait", Prefs.THEME_GLASS);
     }
 
     @Test
-    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Config(qualifiers = "w840dp-h384dp-land-xxhdpi")
     public void landscape() throws Exception {
-        capture("landscape");
+        capturePages("landscape", Prefs.THEME_GLASS);
     }
 
     @Test
-    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Config(qualifiers = "w840dp-h384dp-land-xxhdpi")
     public void landscapeAmoled() throws Exception {
-        capture("amoled_landscape", Prefs.THEME_AMOLED);
+        capturePages("amoled_landscape", Prefs.THEME_AMOLED);
     }
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
-    public void portraitAmoled() throws Exception {
-        capture("amoled_portrait", Prefs.THEME_AMOLED);
+    public void portraitAssistant() throws Exception {
+        captureAssistant("portrait");
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h384dp-land-xxhdpi")
+    public void landscapeAssistant() throws Exception {
+        captureAssistant("landscape");
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h384dp-land-xxhdpi")
+    public void assistantSettings() throws Exception {
+        AiSettings ai = new AiSettings(RuntimeEnvironment.getApplication());
+        ai.setKey(AiProvider.ANTHROPIC, "");
+        AiSession.INSTANCE.clear();
+        MainActivity act = start(Prefs.THEME_GLASS);
+        act.findViewById(R.id.btn_ai).performClick();
+        settle();
+        Thread.sleep(500);
+        settle();
+        shoot(act, "landscape_assistant_settings");
     }
 }

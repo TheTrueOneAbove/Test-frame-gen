@@ -12,13 +12,39 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 
 ## ⬇ Download
 
-**[Download FrameGen-v1.2.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.2.0.apk)**
-(13.5 MB, sha256 `f5e202e58afe6574c80e7a2e77ec5ea7614a990aa7095480eaca7438440a05d9`)
+**[Download FrameGen-v1.3.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.3.0.apk)**
+(13.6 MB, sha256 `d48f244a224ff8dea70ffc3dfad9ca9d60d9b1a70c7ece710e875ce020e628b3`)
 
 Open the link on your phone and install the file. If Android asks, allow
 installs from your browser or file manager. The same file is in this repo at
-[`release/FrameGen-v1.2.0.apk`](release/FrameGen-v1.2.0.apk). It is signed
+[`release/FrameGen-v1.3.0.apk`](release/FrameGen-v1.3.0.apk). It is signed
 with the same key as earlier versions, so it installs over them.
+
+**New in 1.3.0**
+* **Real liquid glass.** Every glass surface now renders what is behind it
+  through a GPU lens shader (AGSL): the backdrop is blurred, bent outward along
+  a curved bezel so it wraps around the rim, split into colour fringes like
+  real glass, boosted in vibrancy and lit by a specular highlight. The
+  assistant sheet refracts the page underneath it live.
+* **Redesigned interface:** grouped settings lists, a consistent type scale,
+  Material icons, a status capsule in the header, and segmented controls in
+  the launch panel.
+* **Smooth motion everywhere:** the background is driven by the display's
+  vsync instead of a 20 fps timer and allocates nothing per frame. Page
+  changes, the assistant sheet, buttons, library filtering and selection all
+  animate with Material easing curves. "Remove animations" in Android's
+  settings is respected.
+* **AI assistant** (bottom-left button). Bring your own API key from
+  Anthropic (Claude), OpenAI, Google Gemini, OpenRouter, Groq, Mistral,
+  DeepSeek, xAI, Together, or any OpenAI-compatible server such as Ollama or
+  LM Studio. Paste a key and the provider is detected for you. The assistant
+  can read your device, settings and last session's performance, then apply
+  presets, change settings, pick a game or open a page for you.
+* **Fixes:**
+  * In Shizuku mode, settings changed during a session now apply right away,
+    and the launch button shows **Stop** while the session runs.
+  * Library selection no longer redraws the whole grid (no icon flicker).
+  * The notification permission is requested once, not on every start.
 
 **New in 1.2.0**
 * **Optimized presets:**
@@ -51,15 +77,22 @@ with the same key as earlier versions, so it installs over them.
 >   desktop Vulkan driver. Its generated frames score **40–41 dB** against the
 >   true in-between frame, versus 30 dB for a 50 % blend.
 > * The built-in interpolator was checked the same way.
-> * The UI was rendered with Robolectric to check the layout.
-> * The app has **not yet been run on a physical Android device**. Please
->   report what you see on yours.
+> * The UI was rendered with Android's real hardware renderer (via Robolectric)
+>   to check the layout and the liquid-glass shader; a test checks that glass
+>   blurs and refracts what is behind it.
+> * The assistant's Anthropic and OpenAI-compatible protocols, tool loop,
+>   retries and error handling are tested against a local mock server. It has
+>   not been tried against the live services.
+> * 1.2.0 has been used on a Galaxy S25. The 1.3.0 interface and assistant
+>   have not been run on a physical device yet. Please report what you see.
 
-| Liquid glass (landscape) | Liquid glass (portrait) | AMOLED |
+| Liquid glass (landscape) | Assistant (portrait) | AMOLED |
 |---|---|---|
-| ![Library, landscape](docs/screenshots/library-landscape.png) | ![Library, portrait](docs/screenshots/library-portrait.png) | ![Tuning, AMOLED](docs/screenshots/tuning-amoled.png) |
+| ![Library, landscape](docs/screenshots/library-landscape.png) | ![Assistant, portrait](docs/screenshots/assistant-portrait.png) | ![Tuning, AMOLED](docs/screenshots/tuning-amoled.png) |
 
-<sub>UI previews rendered with sample apps.</sub>
+![Assistant over the library, landscape: the glass sheet refracts the page behind it](docs/screenshots/assistant-landscape.png)
+
+<sub>UI previews rendered with Android's hardware renderer (Robolectric) using sample apps and a sample conversation.</sub>
 
 ## Two ways to run it
 
@@ -90,6 +123,35 @@ with the same key as earlier versions, so it installs over them.
    and tap **Launch**. Orientation is set on the **Tuning** page.
 3. Use the **⋮** button for pause, Back, and stop. Stopping moves the game back
    to the normal screen.
+
+## Assistant (optional)
+Tap the sparkle button at the bottom left. The first time, choose a provider
+and paste your API key (the provider is detected from the key's format), then
+**Save and connect**. FrameGen checks the key, loads the provider's model list
+and picks a suitable model, which you can change.
+
+| Provider | Default model | Notes |
+|---|---|---|
+| Anthropic (Claude) | `claude-opus-5-5` | Messages API |
+| OpenAI | `gpt-5-mini` | |
+| Google Gemini | `gemini-2.5-flash` | Gemini's OpenAI-compatible endpoint |
+| OpenRouter | `openrouter/auto` | any model OpenRouter offers |
+| Groq, Mistral, DeepSeek, xAI, Together | provider's flagship chat model | |
+| Custom | – | any OpenAI-compatible `/v1` server; plain `http://` only for `localhost` |
+
+If the default model is not offered to your key, the best available one from
+the provider's list is used instead. Models without tool support still answer;
+they just tell you what to change instead of changing it.
+
+What it can do: read your device, chip, display refresh rate, settings, setup
+state and the last performance-overlay reading; apply presets; change any
+tuning setting; list installed apps and select the game; open a page. It
+cannot start frame generation, grant permissions or import files.
+
+Privacy: the key is encrypted with an Android Keystore key and never leaves the
+phone except in requests to the provider you chose. Nothing is sent until you
+message the assistant; then the chat, FrameGen's settings and your device model
+go to that provider. This is the only part of FrameGen that uses the internet.
 
 ## Lossless Scaling (optional)
 On the **LSFG** page, tap **Import Lossless.dll** and select `Lossless.dll`
@@ -166,7 +228,7 @@ to the built-in generator.
 
 Source layout:
 ```
-app/src/main/java/...     UI, capture service, overlay, accessibility, Shizuku service
+app/src/main/java/...     UI (liquid glass, assistant), capture service, overlay, accessibility, Shizuku service
 app/src/main/cpp/engine/  Vulkan engine (capture, interpolator, presenter, pacing)
 app/src/main/cpp/lsfg/    lsfg-vk backend port (GPL-3.0) + DXBC import
 app/src/main/cpp/thirdparty/dxbc/  DXVK's DXBC -> SPIR-V compiler (zlib)
