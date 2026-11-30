@@ -1,0 +1,34 @@
+// Implemented by PrivilegedService, which Shizuku runs as the shell (or root) user.
+package io.github.thetrueoneabove.framegen;
+
+import android.view.MotionEvent;
+import android.view.Surface;
+
+interface IPrivilegedService {
+    /** Reserved by Shizuku: called when the service is unbound with remove = true. */
+    void destroy() = 16777114;
+
+    /** Creates a private virtual display rendering into surface. Returns the display id or -1. */
+    int createDisplay(in Surface surface, int width, int height, int densityDpi) = 1;
+
+    /** Launches component on the display. Returns null on success, else an error message. */
+    String launchApp(int displayId, String component, boolean restart) = 2;
+
+    /** Injects a touch event (already in display coordinates) into the display. */
+    oneway void injectMotion(in MotionEvent event, int displayId) = 3;
+
+    /** Injects a key press (down + up) into the display. */
+    oneway void injectKey(int keyCode, int displayId) = 4;
+
+    /** Releases the display; its apps move back to the main screen. */
+    void releaseDisplay() = 5;
+
+    /** Enables the given accessibility service and allows restricted settings for the package. */
+    String enableAccessibility(String component, String packageName) = 6;
+
+    /** Last error message of createDisplay. */
+    String lastError() = 7;
+
+    /** uid the service runs as (2000 = shell, 0 = root). */
+    int uid() = 8;
+}

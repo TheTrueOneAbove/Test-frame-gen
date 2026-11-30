@@ -1,1 +1,179 @@
-# Test-frame-gen
+# FrameGen: frame generation for Android games
+
+FrameGen raises the frame rate you see in games by inserting generated
+frames between the real ones. It targets **Android 17** (compile/target SDK 37)
+and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1.1.
+
+* **With your Lossless.dll**, it uses Lossless Scaling's LSFG 3.1 shaders
+  through a port of the open-source [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk)
+  backend. This gives the best quality.
+* **Without the DLL**, it uses FrameGen's own GPU motion-compensated
+  interpolator, so the app works out of the box.
+
+**Download:** [`release/FrameGen-v1.0.0.apk`](release/FrameGen-v1.0.0.apk)
+(sha256 `315c25427740b5f44664bd29cc8417eefbd754e4ff49e8200c609ac06ad12cd0`)
+
+> **Testing status:** the APK builds, passes Android lint with 0 errors, and
+> is v2-signed with 16 KB-aligned native code. The built-in interpolator's
+> GPU shaders were run and checked on a desktop Vulkan driver (see
+> [Host test](#host-test)). The app has **not yet been run on a physical
+> Android device**. Please report what you see on yours.
+
+## Two ways to run it
+
+| | Screen capture (no root) | Shizuku virtual display |
+|---|---|---|
+| Needs | Accessibility overlay **or** "Display over other apps" | [Shizuku](https://shizuku.rikka.app/) running |
+| How it works | MediaProjection captures the game ("A single app"). Generated frames are shown in an overlay on top of the game. | The game runs on a private virtual display that renders straight into FrameGen. FrameGen shows it full screen and forwards touches and Back. |
+| Latency | Capture + compositor pass | Lower: no screen capture, no overlay, no extra compositor pass |
+| Bonus | – | Capture resolution also lowers the game's own render resolution |
+
+### Screen capture mode
+1. Turn on the **FrameGen overlay** accessibility service (Setup section).
+   Android only lets touches pass through a full-opacity overlay when it is an
+   accessibility overlay.
+   * Sideloaded app on Android 13+: if the switch is greyed out, open
+     *App info → ⋮ → Allow restricted settings* first.
+   * If Shizuku is running, use **Enable accessibility overlay via Shizuku** to skip that step.
+   * Without accessibility, FrameGen falls back to a normal app overlay at 80 %
+     opacity. That is the most Android allows while still passing touches through.
+2. Tap **Start frame generation**. In the Android dialog choose
+   **"A single app"** and pick your game.
+   * Do **not** choose "Entire screen". FrameGen would capture its own overlay.
+3. Stop or pause frame generation from the notification.
+
+### Shizuku mode
+1. Install and start Shizuku, then tap **Grant Shizuku access**.
+2. **Choose game**, pick an orientation, and tap **Start**.
+3. Use the **⋮** button for pause, Back, and stop. Stopping moves the game back
+   to the normal screen.
+
+## Lossless Scaling (optional)
+Tap **Import Lossless.dll** and select `Lossless.dll` from your own Steam copy
+(`steamapps/common/Lossless Scaling/Lossless.dll`).
+
+FrameGen reads only the frame-generation SPIR-V shaders from it, stores them in
+app-private storage, and deletes its copy of the DLL. Nothing is downloaded,
+bundled, or uploaded. LSFG runs with:
+* **Multiplier** 2x–6x.
+* **Flow scale**: lower is faster.
+* **Performance mode**: recommended on phones.
+* **FP16 shaders**: used when the GPU supports them; FP32 is the fallback.
+
+If the GPU lacks a feature the shaders need, FrameGen says so and falls back
+to the built-in generator.
+
+## Settings
+* **Generator:** Auto (LSFG if imported) / LSFG only / Built-in only.
+* **Capture resolution:** 50–100 %. Lower is cheaper. In Shizuku mode this is
+  also the game's own render resolution.
+* **Adaptive:** never queue more frames than the display can show. It picks
+  evenly spaced LSFG frames, or lowers the built-in multiplier, instead of
+  letting frames pile up and add latency.
+* **Built-in quality:** motion-grid resolution of 15 / 25 / 35 %.
+* **Advanced:** vsync-aligned presentation and swapchain pre-rotation. Turn
+  pre-rotation off if the picture ever appears rotated.
+
+## How it is built (and why it is fast)
+* **One Vulkan device, one queue.** Capture import, LSFG or built-in
+  generation, and presentation all run on the same queue. Ordering comes from
+  submission order plus pipeline barriers. There is no cross-device copying,
+  semaphore export, or `vkDeviceWaitIdle` per frame.
+* **Zero-copy capture.** VirtualDisplay output lands in an `AImageReader`. Its
+  `AHardwareBuffer`s are imported into Vulkan once and cached. Each frame
+  costs one GPU copy into the generator's input, and the buffer goes straight
+  back to the producer.
+* **Built-in generator:**
+  * A luma pyramid feeds hierarchical symmetric block matching, using
+    coarse-level, neighbour, temporal and zero candidates plus a local window
+    and quarter-texel refinement. A 3×3 vector median cleans up the result.
+  * Each intermediate frame is warped **directly into the swapchain image**
+    with per-pixel vector selection and occlusion fallback. There is no
+    extra full-resolution pass.
+* **LSFG backend:** a port of lsfg-vk 2.0's backend.
+  * It reads the DLL's own SPIR-V, so no DXBC translator is needed.
+  * It runs on the engine's device with internal images and fence-only
+    synchronisation.
+  * Before building pipelines, it checks every shader's SPIR-V capabilities
+    against the GPU.
+* **Pacing:**
+  * Real-frame interval is tracked with an EMA, and vsync timestamps come from
+    `AChoreographer`.
+  * Frames are submitted mid-vsync so each lands on its own refresh.
+  * Leftover generated frames are dropped as soon as a newer real frame
+    arrives, so latency never builds up.
+* **System:**
+  * FIFO swapchain with pre-rotation, so the compositor does not need a rotation pass.
+  * ADPF performance hints for the render thread.
+  * The display is asked for its highest refresh mode.
+  * Pipeline caches are kept on disk.
+
+Source layout:
+```
+app/src/main/java/...     UI, capture service, overlay, accessibility, Shizuku service
+app/src/main/cpp/engine/  Vulkan engine (capture, interpolator, presenter, pacing)
+app/src/main/cpp/lsfg/    lsfg-vk backend port (GPL-3.0)
+app/src/main/cpp/shaders/ GLSL for the built-in generator (compiled into generated/)
+tools/                    shader compiler script, host test
+```
+
+## Building
+Requirements: JDK 17+, Android SDK platform 37, NDK 28.2.13676358, CMake 3.22.1.
+```sh
+./gradlew assembleRelease
+# APK: app/build/outputs/apk/release/app-release.apk
+```
+The release build is signed with the local debug key, so an APK you build
+yourself is not signature-compatible with the one in `release/`. Uninstall
+before switching between them, or set your own signing config.
+
+After editing a shader, regenerate the embedded SPIR-V:
+```sh
+tools/compile_shaders.sh $ANDROID_HOME/ndk/28.2.13676358/shader-tools/linux-x86_64/glslc
+```
+
+### Host test
+`tools/host_test` runs the built-in generator's real compute and warp shaders
+on a desktop Vulkan driver, such as Mesa's lavapipe. It uses synthetic scenes
+where a textured square and the background move at known speeds, and checks:
+* the recovered motion vectors;
+* PSNR of the generated frame against the analytic ground truth, compared
+  with a 50 % blend and with repeating the frame;
+* bit-exact real-frame blits and the pre-rotation mapping.
+
+Latest results:
+
+| Scene | Motion vector (true) | Generated | 50 % blend | Repeat frame |
+|---|---|---|---|---|
+| Square 20 px/frame | 19.9, 5.9 (20, 6) | **36.3 dB** | 29.6 dB | 27.3 dB |
+| Square 36 px/frame | 36.0, −10.3 (36, −10) | **30.7 dB** | 27.7 dB | 25.5 dB |
+
+```sh
+VULKAN_INCLUDE=$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include \
+VK_ICD_FILENAMES=/path/to/lvp_icd.json tools/host_test/run.sh
+```
+
+## Platform limits
+* Android does not let one app hook another app's Vulkan swapchain, so frames
+  are captured after the game renders. This costs some latency compared to
+  lsfg-vk on Linux. Shizuku mode keeps that overhead lowest.
+* Content the game marks as secure (DRM video, some banking-style screens)
+  is captured as black by Android.
+* Some games refuse to run on a secondary display. Use screen capture mode for those.
+* Screen capture and an accessibility overlay are not allowed on Google Play.
+  FrameGen is meant to be sideloaded.
+
+## Credits & license
+* **lsfg-vk** by PancakeTAS and contributors: the LSFG backend is ported from
+  its 2.0 backend (GPL-3.0).
+* **Lossless Scaling** by THS: the LSFG shaders come from the user's own copy;
+  none are distributed here.
+* **LSFG-Android** by FrankBarretta: the reference Android port that this
+  project's design builds on (Android patches for lsfg-vk, and the
+  accessibility-overlay approach).
+* **Shizuku** by RikkaApps.
+* The virtual-display flags and input injection follow the approach used by
+  **scrcpy** (Genymobile).
+
+FrameGen is licensed under the **GNU GPL v3.0** ([LICENSE](LICENSE)). The
+`app/src/main/cpp/lsfg/` subtree keeps lsfg-vk's own license file.

@@ -1,0 +1,108 @@
+#version 450
+// One level of hierarchical, symmetric block matching (3DRS-style candidate
+// search + local refinement). For a motion-grid position p the vector v is
+// chosen so that prev(p - v/2) matches cur(p + v/2); v is the displacement
+// prev -> cur in texels of this level.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D uPrev;     // luma of prev, this level
+layout(set = 0, binding = 1) uniform sampler2D uCur;      // luma of cur, this level
+layout(set = 0, binding = 2) uniform sampler2D uCoarse;   // flow of the next coarser level
+layout(set = 0, binding = 3) uniform sampler2D uTemporal; // final flow of the previous pair
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D uOut;
+layout(push_constant) uniform PC {
+    ivec2 size;
+    int flags;          // 1: has coarse, 2: has temporal, 4: window search, 8: quarter-texel refinement
+    int radius;         // window search radius
+    vec2 coarseScale;   // coarse texels -> this level texels
+    vec2 temporalScale; // temporal (finest level) texels -> this level texels
+    float lambda;       // smoothness weight per texel of deviation
+    float pad0;
+    float pad1;
+    float pad2;
+} pc;
+
+vec2 gInv;
+vec2 gPred;
+vec2 gBestV;
+float gBestC;
+
+float sad(vec2 p, vec2 v) {
+    vec2 a = (p - 0.5 * v) * gInv;
+    vec2 b = (p + 0.5 * v) * gInv;
+    vec2 dx = vec2(gInv.x, 0.0);
+    vec2 dy = vec2(0.0, gInv.y);
+    float s = abs(textureLod(uPrev, a, 0.0).r - textureLod(uCur, b, 0.0).r);
+    s += abs(textureLod(uPrev, a + dx, 0.0).r - textureLod(uCur, b + dx, 0.0).r);
+    s += abs(textureLod(uPrev, a - dx, 0.0).r - textureLod(uCur, b - dx, 0.0).r);
+    s += abs(textureLod(uPrev, a + dy, 0.0).r - textureLod(uCur, b + dy, 0.0).r);
+    s += abs(textureLod(uPrev, a - dy, 0.0).r - textureLod(uCur, b - dy, 0.0).r);
+    return s * 0.2;
+}
+
+void test(vec2 p, vec2 v) {
+    float c = sad(p, v) + pc.lambda * (length(v - gPred) + 0.25 * length(v));
+    if (c < gBestC) {
+        gBestC = c;
+        gBestV = v;
+    }
+}
+
+void main() {
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= pc.size.x || id.y >= pc.size.y) return;
+    gInv = 1.0 / vec2(pc.size);
+    vec2 p = vec2(id) + 0.5;
+    vec2 uv = p * gInv;
+
+    bool hasCoarse = (pc.flags & 1) != 0;
+    bool hasTemporal = (pc.flags & 2) != 0;
+    gPred = hasCoarse ? textureLod(uCoarse, uv, 0.0).xy * pc.coarseScale : vec2(0.0);
+    gBestC = 1e9;
+    gBestV = vec2(0.0);
+
+    test(p, gPred);
+    test(p, vec2(0.0));
+    if (hasCoarse) {
+        vec2 d = 1.0 / vec2(textureSize(uCoarse, 0));
+        test(p, textureLod(uCoarse, uv + vec2(d.x, 0.0), 0.0).xy * pc.coarseScale);
+        test(p, textureLod(uCoarse, uv - vec2(d.x, 0.0), 0.0).xy * pc.coarseScale);
+        test(p, textureLod(uCoarse, uv + vec2(0.0, d.y), 0.0).xy * pc.coarseScale);
+        test(p, textureLod(uCoarse, uv - vec2(0.0, d.y), 0.0).xy * pc.coarseScale);
+    }
+    if (hasTemporal)
+        test(p, textureLod(uTemporal, uv, 0.0).xy * pc.temporalScale);
+
+    if ((pc.flags & 4) != 0) {
+        vec2 c0 = gBestV;
+        for (int j = -pc.radius; j <= pc.radius; j++)
+            for (int i = -pc.radius; i <= pc.radius; i++)
+                if (i != 0 || j != 0)
+                    test(p, c0 + vec2(float(i), float(j)));
+    }
+
+    // local refinement: 8-neighbourhood at 1 texel, then 4-neighbourhoods at
+    // 0.5 and (finest level) 0.25 texel
+    vec2 c1 = gBestV;
+    test(p, c1 + vec2(1.0, 0.0));
+    test(p, c1 + vec2(-1.0, 0.0));
+    test(p, c1 + vec2(0.0, 1.0));
+    test(p, c1 + vec2(0.0, -1.0));
+    test(p, c1 + vec2(1.0, 1.0));
+    test(p, c1 + vec2(-1.0, 1.0));
+    test(p, c1 + vec2(1.0, -1.0));
+    test(p, c1 + vec2(-1.0, -1.0));
+    vec2 c2 = gBestV;
+    test(p, c2 + vec2(0.5, 0.0));
+    test(p, c2 + vec2(-0.5, 0.0));
+    test(p, c2 + vec2(0.0, 0.5));
+    test(p, c2 + vec2(0.0, -0.5));
+    if ((pc.flags & 8) != 0) {
+        vec2 c3 = gBestV;
+        test(p, c3 + vec2(0.25, 0.0));
+        test(p, c3 + vec2(-0.25, 0.0));
+        test(p, c3 + vec2(0.0, 0.25));
+        test(p, c3 + vec2(0.0, -0.25));
+    }
+
+    imageStore(uOut, id, vec4(gBestV, sad(p, gBestV), 1.0));
+}

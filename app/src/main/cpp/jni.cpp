@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// JNI bridge for io.github.thetrueoneabove.framegen.NativeEngine
+#include "engine/engine.hpp"
+#include "common/log.hpp"
+
+#include <lsfg-vk-backend/lsfgvk.hpp>
+
+#include <android/native_window_jni.h>
+#include <jni.h>
+
+#include <cstdio>
+#include <mutex>
+#include <string>
+
+namespace {
+
+std::mutex gErrMtx;
+std::string gCreateError;
+
+std::string str(JNIEnv* env, jstring s) {
+    if (s == nullptr)
+        return {};
+    const char* c = env->GetStringUTFChars(s, nullptr);
+    std::string out = c != nullptr ? c : "";
+    if (c != nullptr)
+        env->ReleaseStringUTFChars(s, c);
+    return out;
+}
+
+fg::Engine* E(jlong h) {
+    return reinterpret_cast<fg::Engine*>(h);
+}
+
+} // namespace
+
+#define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_io_github_thetrueoneabove_framegen_NativeEngine_##name
+
+JNI_FN(jlong, nativeCreate)(JNIEnv* env, jclass, jstring filesDir, jstring cacheDir) {
+    auto* engine = new fg::Engine(str(env, filesDir), str(env, cacheDir));
+    std::string err;
+    bool ok = false;
+    try {
+        ok = engine->init(err);
+    } catch (const std::exception& e) {
+        err = e.what();
+    }
+    if (!ok) {
+        LOGE("engine init failed: %s", err.c_str());
+        {
+            std::lock_guard<std::mutex> lk(gErrMtx);
+            gCreateError = err;
+        }
+        delete engine;
+        return 0;
+    }
+    return reinterpret_cast<jlong>(engine);
+}
+
+JNI_FN(jstring, nativeLastCreateError)(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lk(gErrMtx);
+    return env->NewStringUTF(gCreateError.c_str());
+}
+
+JNI_FN(void, nativeDestroy)(JNIEnv*, jclass, jlong h) {
+    delete E(h);
+}
+
+JNI_FN(jobject, nativeCreateInput)(JNIEnv* env, jclass, jlong h, jint width, jint height) {
+    std::string err;
+    ANativeWindow* window = E(h)->createInput(width, height, err);
+    if (window == nullptr) {
+        LOGE("createInput failed: %s", err.c_str());
+        return nullptr;
+    }
+    return ANativeWindow_toSurface(env, window);
+}
+
+JNI_FN(jboolean, nativeSetOutput)(JNIEnv* env, jclass, jlong h, jobject surface, jfloat frameRate) {
+    ANativeWindow* window = surface != nullptr ? ANativeWindow_fromSurface(env, surface) : nullptr;
+    std::string err;
+    const bool ok = E(h)->setOutput(window, frameRate, err);
+    if (window != nullptr)
+        ANativeWindow_release(window); // the presenter holds its own reference
+    if (!ok)
+        LOGE("setOutput failed: %s", err.c_str());
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNI_FN(void, nativeSetConfig)(JNIEnv*, jclass, jlong h, jint backend, jint multiplier,
+                              jfloat lsfgFlowScale, jboolean lsfgPerformance, jboolean allowFp16,
+                              jfloat builtinFlowScale, jboolean adaptive, jboolean preRotate,
+                              jboolean vsyncAlign, jboolean bypass) {
+    fg::Config c{};
+    c.backend = static_cast<fg::Backend>(backend);
+    c.multiplier = multiplier;
+    c.lsfgFlowScale = lsfgFlowScale;
+    c.lsfgPerformance = lsfgPerformance == JNI_TRUE;
+    c.allowFp16 = allowFp16 == JNI_TRUE;
+    c.builtinFlowScale = builtinFlowScale;
+    c.adaptive = adaptive == JNI_TRUE;
+    c.preRotate = preRotate == JNI_TRUE;
+    c.vsyncAlign = vsyncAlign == JNI_TRUE;
+    c.bypass = bypass == JNI_TRUE;
+    E(h)->setConfig(c);
+}
+
+JNI_FN(void, nativeSetDisplayRefresh)(JNIEnv*, jclass, jlong h, jfloat hz) {
+    E(h)->setDisplayRefresh(hz);
+}
+
+JNI_FN(void, nativeStart)(JNIEnv*, jclass, jlong h) {
+    E(h)->start();
+}
+
+JNI_FN(void, nativeStop)(JNIEnv*, jclass, jlong h) {
+    E(h)->stop();
+}
+
+JNI_FN(void, nativeGetStats)(JNIEnv* env, jclass, jlong h, jfloatArray out) {
+    const fg::Stats s = E(h)->stats();
+    const jfloat v[7] = {s.realFps, s.outputFps, s.processMs, static_cast<jfloat>(s.activeBackend),
+                         static_cast<jfloat>(s.multiplier), static_cast<jfloat>(s.width),
+                         static_cast<jfloat>(s.height)};
+    const jsize n = std::min<jsize>(env->GetArrayLength(out), 7);
+    env->SetFloatArrayRegion(out, 0, n, v);
+}
+
+JNI_FN(jstring, nativeGetStatus)(JNIEnv* env, jclass, jlong h) {
+    return env->NewStringUTF(E(h)->status().c_str());
+}
+
+/// Extract the LSFG shaders from Lossless.dll into <filesDir>/lsfg_shaders.bin.
+/// Returns null on success or an error message.
+JNI_FN(jstring, nativeImportDll)(JNIEnv* env, jclass, jstring dllPath, jstring filesDir) {
+    const std::string out = str(env, filesDir) + "/lsfg_shaders.bin";
+    const std::string tmp = out + ".tmp";
+    try {
+        const auto resources = lsfgvk::backend::extractShaderResources(str(env, dllPath));
+        lsfgvk::backend::saveResources(resources, tmp);
+        if (std::rename(tmp.c_str(), out.c_str()) != 0)
+            throw std::runtime_error("Unable to store extracted shaders");
+        LOGI("Imported %zu LSFG shader resources", resources.size());
+    } catch (const std::exception& e) {
+        std::remove(tmp.c_str());
+        return env->NewStringUTF(e.what());
+    }
+    return nullptr;
+}
+
+JNI_FN(jboolean, nativeHasShaders)(JNIEnv* env, jclass, jstring filesDir) {
+    try {
+        const auto r = lsfgvk::backend::loadResources(str(env, filesDir) + "/lsfg_shaders.bin");
+        return (lsfgvk::backend::hasShaderSet(r, false) || lsfgvk::backend::hasShaderSet(r, true))
+                   ? JNI_TRUE : JNI_FALSE;
+    } catch (...) {
+        return JNI_FALSE;
+    }
+}

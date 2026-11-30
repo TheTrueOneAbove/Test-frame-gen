@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FrameGen</string>
+    <string name="a11y_label">FrameGen overlay</string>
+    <string name="a11y_description">Lets the FrameGen overlay sit on top of games at full opacity while your touches still reach the game. FrameGen does not read screen content or perform actions through this service.</string>
+    <string name="notif_channel">Frame generation</string>
+</resources>

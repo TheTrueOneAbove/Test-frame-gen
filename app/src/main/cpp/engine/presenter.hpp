@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "gfx.hpp"
+#include "vkctx.hpp"
+
+#include <android/native_window.h>
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace fg {
+
+/// Vulkan swapchain on the output Surface (overlay or activity SurfaceView).
+/// Frames are drawn with a fullscreen triangle (blit or motion-compensated
+/// warp) so presenting costs a single render pass, and pre-rotation avoids an
+/// extra rotation pass in the compositor.
+class Presenter {
+public:
+    struct Draw {
+        bool warp = false;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        float t = 0.0F;
+        float flowW = 1.0F;
+        float flowH = 1.0F;
+        uint32_t contentW = 1;
+        uint32_t contentH = 1;
+    };
+
+    explicit Presenter(const VkCtx& ctx) : ctx_(ctx) {}
+    Presenter(const Presenter&) = delete;
+    Presenter& operator=(const Presenter&) = delete;
+    ~Presenter() { destroy(); }
+
+    /// create render pass + pipelines (call once)
+    bool init(VkPipelineCache cache, std::string& err);
+    void destroy();
+
+    /// take a reference to the window and create the swapchain
+    bool attach(ANativeWindow* window, bool preRotate, std::string& err);
+    /// destroy the swapchain and release the window
+    void detach();
+    [[nodiscard]] bool attached() const { return window_ != nullptr; }
+    void setPreRotate(bool on);
+
+    /// acquire, draw and present one frame
+    VkResult present(const Draw& draw);
+
+    [[nodiscard]] const GfxPipelines& gfx() const { return gfx_; }
+
+private:
+    bool createSwapchain(std::string& err);
+    void destroySwapchain(bool keepHandle);
+    void computeRect(uint32_t contentW, uint32_t contentH, float rect[4]) const;
+
+    static constexpr uint32_t kFrames = 3;
+
+    const VkCtx& ctx_;
+    VkRenderPass renderPass_ = VK_NULL_HANDLE;
+    GfxPipelines gfx_;
+    VkCommandPool cmdPool_ = VK_NULL_HANDLE;
+    std::array<VkCommandBuffer, kFrames> cmds_{};
+    std::array<VkFence, kFrames> fences_{};
+    std::array<VkSemaphore, kFrames> acquireSems_{};
+    uint32_t frame_ = 0;
+
+    ANativeWindow* window_ = nullptr;
+    VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+    VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
+    std::vector<VkImage> images_;
+    std::vector<VkImageView> views_;
+    std::vector<VkFramebuffer> framebuffers_;
+    std::vector<VkSemaphore> renderSems_;
+    VkExtent2D extent_{};                  ///< native (swapchain) extent
+    VkSurfaceTransformFlagBitsKHR createdHint_ = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    VkExtent2D createdCurrentExtent_{};
+    int32_t transform_ = 0;                ///< 0..3 rotation applied in the shader
+    bool preRotate_ = true;
+    bool dirty_ = false;
+};
+
+} // namespace fg

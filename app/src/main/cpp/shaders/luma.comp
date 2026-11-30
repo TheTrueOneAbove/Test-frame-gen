@@ -1,0 +1,25 @@
+#version 450
+// Full resolution RGB frame -> luma at motion-grid resolution (box filter).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D uSrc;
+layout(set = 0, binding = 1, rgba8) uniform writeonly image2D uDst;
+layout(push_constant) uniform PC {
+    ivec2 dstSize;
+    ivec2 taps;      // bilinear taps per axis (each covers ~2x2 source texels)
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= pc.dstSize.x || p.y >= pc.dstSize.y) return;
+    vec2 texel = 1.0 / vec2(pc.dstSize);
+    vec2 base = vec2(p) * texel;
+    vec2 step = texel / vec2(pc.taps);
+    float sum = 0.0;
+    for (int j = 0; j < pc.taps.y; j++) {
+        for (int i = 0; i < pc.taps.x; i++) {
+            vec2 uv = base + (vec2(i, j) + 0.5) * step;
+            sum += dot(textureLod(uSrc, uv, 0.0).rgb, vec3(0.299, 0.587, 0.114));
+        }
+    }
+    imageStore(uDst, p, vec4(sum / float(pc.taps.x * pc.taps.y), 0.0, 0.0, 1.0));
+}
