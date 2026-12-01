@@ -149,6 +149,10 @@ final class Glass {
     static Drawable tile(Context ctx) {
         android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
         s.addState(new int[] {android.R.attr.state_selected}, new Panel(ctx, 22, Style.ACCENT, false));
+        if (BuildConfig.QUEST) {
+            // VR: a tile the ray / hand points at shows lit glass
+            s.addState(new int[] {android.R.attr.state_hovered}, new Panel(ctx, 22, Style.CONTROL, false));
+        }
         s.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         s.setEnterFadeDuration(160);
         s.setExitFadeDuration(160);
@@ -168,6 +172,10 @@ final class Glass {
         private final boolean allowLens;
         private int alpha = 255;
         private int baseTint;
+        /** pointed at by a controller ray / hand (FrameGen VR) */
+        private boolean hovered;
+        private final Paint hoverRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint hoverFill = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         // lens state
         private RenderNode node;
@@ -196,6 +204,30 @@ final class Glass {
             this.pad = 24 * density;
             rim.setStyle(Paint.Style.STROKE);
             rim.setStrokeWidth(rimWidth);
+            hoverRim.setStyle(Paint.Style.STROKE);
+            hoverRim.setStrokeWidth(Math.max(1.5f, 1.5f * density));
+            hoverRim.setColor(style == Style.PRIMARY || style == Style.ACCENT ? 0xCCFFFFFF : 0x99BDE8FF);
+            hoverFill.setColor(style == Style.PRIMARY ? 0x26FFFFFF : 0x1A9BDDFF);
+        }
+
+        /** Hover reacts only in FrameGen VR, where the controller ray / hand points at things. */
+        @Override
+        public boolean isStateful() {
+            return BuildConfig.QUEST;
+        }
+
+        @Override
+        protected boolean onStateChange(int[] state) {
+            boolean h = false;
+            for (int st : state) if (st == android.R.attr.state_hovered) h = true;
+            if (h == hovered) return false;
+            hovered = h;
+            invalidateSelf();
+            return true;
+        }
+
+        boolean isHovered() {
+            return hovered;
         }
 
         Style style() {
@@ -297,6 +329,14 @@ final class Glass {
             c.drawRoundRect(rect, r, r, tint);
             if (sheen.getShader() != null) c.drawRoundRect(rect, r, r, sheen);
             if (rim.getShader() != null || Color.alpha(rim.getColor()) != 0) c.drawRoundRect(rect, r, r, rim);
+            if (hovered) {
+                // pointed at: brighter glass and a lit rim
+                boolean bright = style == Style.PRIMARY || style == Style.ACCENT;
+                hoverFill.setAlpha((style == Style.PRIMARY ? 0x26 : 0x1A) * alpha / 255);
+                hoverRim.setAlpha((bright ? 0xCC : 0x99) * alpha / 255);
+                c.drawRoundRect(rect, r, r, hoverFill);
+                c.drawRoundRect(rect, r, r, hoverRim);
+            }
         }
 
         /**
@@ -423,8 +463,31 @@ final class Glass {
         up.setDuration(260);
         up.setInterpolator(new android.view.animation.OvershootInterpolator(1.6f));
         s.addState(new int[] {android.R.attr.state_pressed}, down);
+        if (BuildConfig.QUEST) {
+            // VR: things lift towards you when the ray / hand points at them
+            AnimatorSet lift = new AnimatorSet();
+            lift.playTogether(ObjectAnimator.ofFloat(v, View.SCALE_X, 1.04f),
+                    ObjectAnimator.ofFloat(v, View.SCALE_Y, 1.04f));
+            lift.setDuration(160);
+            lift.setInterpolator(EMPHASIZED_DECELERATE);
+            s.addState(new int[] {android.R.attr.state_hovered}, lift);
+        }
         s.addState(new int[] {}, up);
         v.setStateListAnimator(s);
+    }
+
+    /**
+     * FrameGen VR: an explicit highlight for list rows under the controller ray / hand (does
+     * not depend on the ripple's hover layer). No-op on phones.
+     */
+    static void hoverHighlight(View v) {
+        if (!BuildConfig.QUEST) return;
+        android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
+        android.graphics.drawable.GradientDrawable lit = new android.graphics.drawable.GradientDrawable();
+        lit.setColor(0x1F9BDDFF);
+        s.addState(new int[] {android.R.attr.state_hovered}, lit);
+        s.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        v.setBackground(s);
     }
 
     /** Fades and lifts a view in. */
@@ -555,7 +618,8 @@ final class Glass {
         public void doFrame(long frameTimeNanos) {
             if (!running) return;
             if (startNanos == 0) startNanos = frameTimeNanos;
-            time = baseTime + (frameTimeNanos - startNanos) / 1e9f;
+            // half speed in the headset: large moving colour fields are tiring in VR
+            time = baseTime + (frameTimeNanos - startNanos) / 1e9f * (BuildConfig.QUEST ? 0.5f : 1f);
             invalidateSelf();
             Choreographer.getInstance().postFrameCallback(this);
         }

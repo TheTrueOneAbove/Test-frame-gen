@@ -213,7 +213,7 @@ final class AssistantPanel implements AiSession.Listener {
         b.setContentDescription(description);
         b.setTooltipText(description);
         b.setOnClickListener(l);
-        b.setLayoutParams(new LinearLayout.LayoutParams(ui.px(42), ui.px(42)));
+        b.setLayoutParams(new LinearLayout.LayoutParams(ui.target(42), ui.target(42)));
         return b;
     }
 
@@ -286,9 +286,9 @@ final class AssistantPanel implements AiSession.Listener {
             TextView chip = new TextView(act);
             chip.setText(s);
             chip.setTextColor(act.getColor(R.color.fg_text));
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.sp(14));
             chip.setGravity(Gravity.CENTER_VERTICAL);
-            chip.setMinHeight(ui.px(44));
+            chip.setMinHeight(ui.target(44));
             chip.setPadding(ui.px(16), ui.px(10), ui.px(16), ui.px(10));
             chip.setBackground(Glass.panel(act, 22, Glass.Style.CONTROL));
             chip.setForeground(ripple());
@@ -321,9 +321,9 @@ final class AssistantPanel implements AiSession.Listener {
         input.setHint("Message the assistant");
         input.setHintTextColor(act.getColor(R.color.fg_text_3));
         input.setTextColor(act.getColor(R.color.fg_text));
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.sp(15));
         input.setMaxLines(5);
-        input.setMinHeight(ui.px(44));
+        input.setMinHeight(ui.target(44));
         input.setGravity(Gravity.CENTER_VERTICAL);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -359,7 +359,7 @@ final class AssistantPanel implements AiSession.Listener {
             else submit(input.getText().toString());
         });
         Glass.pressable(sendButton);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ui.px(44), ui.px(44));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ui.target(44), ui.target(44));
         slp.setMarginStart(ui.px(8));
         row.addView(sendButton, slp);
         return row;
@@ -468,7 +468,7 @@ final class AssistantPanel implements AiSession.Listener {
                 TextView t = new TextView(act);
                 t.setText(item.text);
                 t.setTextColor(act.getColor(R.color.fg_text));
-                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.sp(15));
                 t.setLineSpacing(0, 1.2f);
                 t.setTextIsSelectable(true);
                 GradientDrawable bubble = new GradientDrawable();
@@ -490,7 +490,7 @@ final class AssistantPanel implements AiSession.Listener {
                 TextView t = new TextView(act);
                 t.setText(markdown(item.text));
                 t.setTextColor(act.getColor(R.color.fg_text));
-                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.sp(15));
                 t.setLineSpacing(0, 1.28f);
                 t.setTextIsSelectable(true);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
