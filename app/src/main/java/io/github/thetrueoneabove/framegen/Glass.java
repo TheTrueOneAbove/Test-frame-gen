@@ -148,7 +148,7 @@ final class Glass {
     /** Library tile: invisible until selected, then accent glass. */
     static Drawable tile(Context ctx) {
         android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
-        s.addState(new int[] {android.R.attr.state_selected}, new Panel(ctx, 22, Style.ACCENT));
+        s.addState(new int[] {android.R.attr.state_selected}, new Panel(ctx, 22, Style.ACCENT, false));
         s.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         s.setEnterFadeDuration(160);
         s.setExitFadeDuration(160);
@@ -165,7 +165,9 @@ final class Glass {
         private final float rimWidth;
         private final boolean amoled;
         private final Style style;
+        private final boolean allowLens;
         private int alpha = 255;
+        private int baseTint;
 
         // lens state
         private RenderNode node;
@@ -174,9 +176,18 @@ final class Glass {
         private int nodeLayerW, nodeLayerH;
         private float scale = 1f;
         private final float pad;
-        final int[] lastOffset = {Integer.MIN_VALUE, Integer.MIN_VALUE};
+        /** view-to-host transform the lens was last recorded with */
+        final float[] lastMatrix = new float[9];
+        private final android.graphics.Matrix toHost = new android.graphics.Matrix();
+        private final android.graphics.Matrix fromHost = new android.graphics.Matrix();
 
         Panel(Context ctx, float radiusDp, Style style) {
+            this(ctx, radiusDp, style, true);
+        }
+
+        /** {@code allowLens=false} for panels hosted inside other drawables (tint only). */
+        Panel(Context ctx, float radiusDp, Style style, boolean allowLens) {
+            this.allowLens = allowLens;
             density = ctx.getResources().getDisplayMetrics().density;
             this.radius = radiusDp * density;
             this.style = style;
@@ -192,7 +203,7 @@ final class Glass {
         }
 
         private boolean lensEnabled() {
-            return !amoled && style != Style.PRIMARY && style != Style.DANGER && lensSupported();
+            return allowLens && !amoled && style != Style.PRIMARY && style != Style.DANGER && lensSupported();
         }
 
         private float blurDp() {
@@ -230,13 +241,14 @@ final class Glass {
             sheen.setShader(null);
             if (amoled) {
                 switch (style) {
-                    case PRIMARY: tint.setColor(0xFF5CC8FF); rim.setColor(0x00000000); break;
-                    case DANGER: tint.setColor(0xFF2A0D10); rim.setColor(0xFF5A1F24); break;
-                    case ACCENT: tint.setColor(0xFF07202C); rim.setColor(0xFF2B7BA0); break;
-                    case FLOATING: tint.setColor(0xFF0A0A0D); rim.setColor(0xFF24242C); break;
-                    default: tint.setColor(0xFF0A0A0D); rim.setColor(0xFF1C1C22); break;
+                    case PRIMARY: setBaseTint(0xFF5CC8FF); rim.setColor(0x00000000); break;
+                    case DANGER: setBaseTint(0xFF2A0D10); rim.setColor(0xFF5A1F24); break;
+                    case ACCENT: setBaseTint(0xFF07202C); rim.setColor(0xFF2B7BA0); break;
+                    case FLOATING: setBaseTint(0xFF0A0A0D); rim.setColor(0xFF24242C); break;
+                    default: setBaseTint(0xFF0A0A0D); rim.setColor(0xFF1C1C22); break;
                 }
                 rim.setShader(null);
+                rim.setAlpha(Color.alpha(rim.getColor()) * alpha / 255);
                 return;
             }
             boolean lens = lensEnabled();
@@ -250,7 +262,7 @@ final class Glass {
                 case CONTROL: tintColor = lens ? 0x400B0F1C : 0x1FFFFFFF; break;
                 default: tintColor = lens ? 0x4D0B0F1C : 0x1AFFFFFF; break;
             }
-            tint.setColor(tintColor);
+            setBaseTint(tintColor);
             // soft top light: the upper part of the glass catches more light
             int sheenTop = style == Style.PRIMARY ? 0x47FFFFFF : style == Style.FLOATING ? 0x0FFFFFFF : 0x14FFFFFF;
             sheen.setShader(new LinearGradient(0, b.top, 0, b.top + Math.min(h, 96 * density),
@@ -264,6 +276,14 @@ final class Glass {
             }
             rim.setShader(new LinearGradient(b.left, b.top, b.left + w, b.top + h, rimColors, null,
                     Shader.TileMode.CLAMP));
+            sheen.setAlpha(alpha);
+            rim.setAlpha(alpha);
+        }
+
+        private void setBaseTint(int color) {
+            baseTint = color;
+            tint.setColor(color);
+            tint.setAlpha(Color.alpha(color) * alpha / 255);
         }
 
         @Override
@@ -280,15 +300,12 @@ final class Glass {
         }
 
         /**
-         * Resolution divisor of the lens layer. The backdrop is blurred anyway, so large panels
-         * render it at reduced resolution: ~4x less GPU work, and the layer always stays well
-         * within the GPU's maximum texture size.
+         * Resolution divisor of the lens layer: full resolution (crisp rim and refraction) unless
+         * the layer would exceed 2048 px, a size every GPU can hold as one texture.
          */
         private float downscale(int w, int h) {
-            float s = (style == Style.CONTROL || style == Style.ORB) ? 1f : Math.max(1f, density / 1.5f);
-            float p2 = 2 * pad;
-            float maxDim = Math.max(w + p2, h + p2);
-            return Math.max(s, maxDim / 2048f);
+            float maxDim = Math.max(w, h) + 2 * pad;
+            return Math.max(1f, maxDim / 2048f);
         }
 
         /** Draws the refracted backdrop under this panel (no-op without a {@link GlassHost}). */
@@ -299,16 +316,19 @@ final class Glass {
             GlassHost host = GlassHost.find(view);
             if (host == null) return;
             RenderNode source = host.sourceFor(view);
-            if (source == null) return;
+            if (source == null || !host.viewToHost(view, toHost) || !toHost.invert(fromHost)) return;
+            toHost.getValues(lastMatrix);
             int w = b.width(), h = b.height();
             ensureNode(w, h);
-            int[] off = host.offsetOf(view, lastOffset);
             host.track(this, view);
             float p = pad;
             RecordingCanvas rc = node.beginRecording(nodeLayerW, nodeLayerH);
             try {
+                // node pixel -> view-local point -> host point (handles scroll, translation and
+                // scale animations exactly, not just the position)
                 rc.scale(1f / scale, 1f / scale);
-                rc.translate(p - off[0] - b.left, p - off[1] - b.top);
+                rc.translate(p - b.left, p - b.top);
+                rc.concat(fromHost);
                 rc.drawRenderNode(source);
             } finally {
                 node.endRecording();
@@ -350,10 +370,15 @@ final class Glass {
 
         @Override
         public void setAlpha(int a) {
+            if (a == alpha) return;
             alpha = a;
-            tint.setAlpha(Color.alpha(tint.getColor()) * a / 255);
+            // always derive from the base colour: drawable containers call this every frame
+            // of a cross-fade, and compounding would fade the panel away for good
+            tint.setAlpha(Color.alpha(baseTint) * a / 255);
             sheen.setAlpha(a);
-            rim.setAlpha(a);
+            if (rim.getShader() != null) rim.setAlpha(a);
+            else rim.setAlpha(Color.alpha(rim.getColor()) == 0 ? 0 : a);
+            if (node != null) node.setAlpha(a / 255f);
             invalidateSelf();
         }
 
@@ -425,7 +450,10 @@ final class Glass {
      * and stopped whenever the activity is not visible. AMOLED: pure black.
      */
     static final class LiquidBackground extends Drawable implements Animatable, Choreographer.FrameCallback {
-        private static final int[] COLORS = {0xFF1D4ED8, 0xFF6D28D9, 0xFF0891B2, 0xFFBE185D, 0xFF1E40AF};
+        /** The default multi-colour "Aurora" palette. */
+        static final int[] AURORA = {0xFF1D4ED8, 0xFF6D28D9, 0xFF0891B2, 0xFFBE185D, 0xFF1E40AF};
+        static final int AURORA_BASE = 0xFF06080F;
+        private final int[] colors = AURORA.clone();
         private static final float[][] PATH = {
             // phase x, phase y, speed x, speed y, size
             {0.0f, 1.6f, 0.050f, 0.037f, 0.62f},
@@ -436,7 +464,7 @@ final class Glass {
         };
         private final Paint base = new Paint();
         private final Paint blob = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RadialGradient[] shaders = new RadialGradient[COLORS.length];
+        private final RadialGradient[] shaders = new RadialGradient[AURORA.length];
         private final android.graphics.Matrix m = new android.graphics.Matrix();
         private final boolean amoled;
         private boolean running;
@@ -447,8 +475,45 @@ final class Glass {
 
         LiquidBackground(Context ctx) {
             amoled = amoled(ctx);
-            base.setColor(amoled ? Color.BLACK : 0xFF06080F);
             blob.setBlendMode(BlendMode.SCREEN);
+            Prefs p = new Prefs(ctx);
+            setPalette(p.backgroundStyle() == Prefs.BG_CUSTOM ? p.backgroundColor() : 0);
+        }
+
+        /**
+         * Sets the colours: 0 for the multi-colour Aurora palette, otherwise a palette derived
+         * from that colour (its hue spread a little either side, on a deep shade of itself, so
+         * white text stays readable on any choice).
+         */
+        void setPalette(int color) {
+            int[] blobs = palette(color);
+            System.arraycopy(blobs, 1, colors, 0, colors.length);
+            base.setColor(amoled ? Color.BLACK : blobs[0]);
+            unit = -1;
+            invalidateSelf();
+        }
+
+        /** {base, blob0..blob4} for a chosen colour (0 = Aurora). */
+        static int[] palette(int color) {
+            int[] out = new int[1 + AURORA.length];
+            if (color == 0) {
+                out[0] = AURORA_BASE;
+                System.arraycopy(AURORA, 0, out, 1, AURORA.length);
+                return out;
+            }
+            float[] hsv = new float[3];
+            Color.colorToHSV(color, hsv);
+            float h = hsv[0], sat = hsv[1], val = hsv[2];
+            out[0] = Color.HSVToColor(new float[] {h, Math.min(sat, 0.7f) * 0.9f, 0.035f + 0.07f * val});
+            float[] hueShift = {0f, 24f, -24f, 48f, -12f};
+            float[] valScale = {1f, 0.8f, 0.9f, 0.7f, 0.95f};
+            float[] satScale = {1f, 0.95f, 0.9f, 0.85f, 1f};
+            for (int i = 0; i < AURORA.length; i++) {
+                float hh = ((h + hueShift[i] * Math.min(1f, sat * 1.5f)) % 360f + 360f) % 360f;
+                out[1 + i] = Color.HSVToColor(new float[] {hh, Math.min(1f, sat * satScale[i]),
+                        Math.min(1f, val * valScale[i])});
+            }
+            return out;
         }
 
         @Override
@@ -459,8 +524,8 @@ final class Glass {
         private void ensureShaders(float u) {
             if (unit == u) return;
             unit = u;
-            for (int i = 0; i < COLORS.length; i++) {
-                int c = COLORS[i];
+            for (int i = 0; i < colors.length; i++) {
+                int c = colors[i];
                 shaders[i] = new RadialGradient(0, 0, u * PATH[i][4],
                         new int[] {(c & 0x00FFFFFF) | 0x8C000000, (c & 0x00FFFFFF) | 0x33000000, c & 0x00FFFFFF},
                         new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
@@ -475,7 +540,7 @@ final class Glass {
             float w = b.width(), h = b.height();
             float u = Math.max(w, h);
             ensureShaders(u);
-            for (int i = 0; i < COLORS.length; i++) {
+            for (int i = 0; i < colors.length; i++) {
                 float[] p = PATH[i];
                 float cx = b.left + w * (0.5f + 0.45f * (float) Math.sin(p[0] + time * p[2]));
                 float cy = b.top + h * (0.5f + 0.45f * (float) Math.cos(p[1] + time * p[3]));

@@ -12,13 +12,32 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 
 ## ⬇ Download
 
-**[Download FrameGen-v1.3.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.3.0.apk)**
-(13.6 MB, sha256 `d48f244a224ff8dea70ffc3dfad9ca9d60d9b1a70c7ece710e875ce020e628b3`)
+**[Download FrameGen-v1.4.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.4.0.apk)**
+(13.6 MB, sha256 `e0512a3016be36bcea250ad37f597a5dcd54da4350f5686e751ce438d8a38711`)
 
 Open the link on your phone and install the file. If Android asks, allow
 installs from your browser or file manager. The same file is in this repo at
-[`release/FrameGen-v1.3.0.apk`](release/FrameGen-v1.3.0.apk). It is signed
+[`release/FrameGen-v1.4.0.apk`](release/FrameGen-v1.4.0.apk). It is signed
 with the same key as earlier versions, so it installs over them.
+
+**New in 1.4.0**
+* **Background colour, your choice.** With Liquid glass on, go to
+  **Tuning → Appearance → Background**: pick Aurora (the multi-colour
+  default), one of ten presets, or any colour with the hue, saturation and
+  brightness sliders or a hex code. It changes live, and all the glass
+  refracts the new colour. The assistant can change it too ("make the
+  background red").
+* **Liquid glass rendering fixes:**
+  * Glass now refreshes every frame the background moves. Before, it could
+    show an old frame or update in rectangular patches.
+  * The Launch button and selected tiles no longer fade a little more each
+    time they animate.
+  * No more dark fringe on glass next to the screen edges: the background
+    now extends past the edges, so there is real content to blur and bend.
+  * Glass stays aligned with what is behind it during scale animations
+    (opening the assistant, pressing buttons).
+  * Glass renders at full resolution, so edges and refraction are crisp
+    instead of soft or pixelated.
 
 **New in 1.3.0**
 * **Real liquid glass.** Every glass surface now renders what is behind it
@@ -83,14 +102,17 @@ with the same key as earlier versions, so it installs over them.
 > * The assistant's Anthropic and OpenAI-compatible protocols, tool loop,
 >   retries and error handling are tested against a local mock server. It has
 >   not been tried against the live services.
-> * 1.2.0 has been used on a Galaxy S25. The 1.3.0 interface and assistant
->   have not been run on a physical device yet. Please report what you see.
+> * 1.2.0 has been used on a Galaxy S25. 1.3.0 and 1.4.0 have not been run on
+>   a physical device yet; tests now also cover the glass fixes (edge fringe,
+>   backdrop refresh, alpha). Please report what you see.
 
 | Liquid glass (landscape) | Assistant (portrait) | AMOLED |
 |---|---|---|
 | ![Library, landscape](docs/screenshots/library-landscape.png) | ![Assistant, portrait](docs/screenshots/assistant-portrait.png) | ![Tuning, AMOLED](docs/screenshots/tuning-amoled.png) |
 
 ![Assistant over the library, landscape: the glass sheet refracts the page behind it](docs/screenshots/assistant-landscape.png)
+
+![Custom background colour: library and the colour picker](docs/screenshots/custom-background.png)
 
 <sub>UI previews rendered with Android's hardware renderer (Robolectric) using sample apps and a sample conversation.</sub>
 

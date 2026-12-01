@@ -3,7 +3,9 @@ package io.github.thetrueoneabove.framegen;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.RecordingCanvas;
+import android.graphics.Rect;
 import android.graphics.RenderNode;
 import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
@@ -14,7 +16,10 @@ import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -26,34 +31,28 @@ import java.util.WeakHashMap;
  * <li>the background plus the whole page (child 0) - sampled by floating glass above the page
  * (children 1..n, e.g. the assistant sheet), so it really refracts the UI behind it.
  * </ul>
- * RenderNodes are shared by reference, so glass panels see the newest backdrop without being
- * re-recorded; a panel only re-records when it moves relative to the window (scroll, animation),
- * which the pre-draw pass below detects.
+ * The background is drawn a margin beyond the window edges so glass near the screen border
+ * refracts and blurs real content instead of transparency.
+ *
+ * <p>Glass layers are re-recorded (and so fully re-rendered) whenever the backdrop changes, and
+ * whenever a panel's transform relative to the window changes (scroll, translation and scale
+ * animations). Relying on the shared backdrop node alone is not enough: the renderer only
+ * reports a shared node's damage to the first parent that draws it, which would leave glass
+ * layers stale or partially updated.
  */
 public final class GlassHost extends FrameLayout {
     private final RenderNode backgroundNode = new RenderNode("glass-background");
     private final RenderNode pageNode = new RenderNode("glass-page");
     private final Map<Glass.Panel, View> tracked = new WeakHashMap<>();
-    private final int[] hostLoc = new int[2];
-    private final int[] viewLoc = new int[2];
-    private final int[] scratch = new int[2];
+    private final List<Glass.Panel> scratchList = new ArrayList<>();
+    private final Matrix scratchMatrix = new Matrix();
+    private final float[] scratchValues = new float[9];
+    private final Rect visible = new Rect();
+    private final int bleed;
     private Drawable backdrop;
 
     private final ViewTreeObserver.OnPreDrawListener movementWatcher = () -> {
-        if (tracked.isEmpty()) return true;
-        Iterator<Map.Entry<Glass.Panel, View>> it = tracked.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<Glass.Panel, View> e = it.next();
-            View v = e.getValue();
-            if (v == null || !v.isAttachedToWindow()) {
-                it.remove();
-                continue;
-            }
-            if (!v.isShown()) continue;
-            offsetOf(v, scratch);
-            int[] last = e.getKey().lastOffset;
-            if (scratch[0] != last[0] || scratch[1] != last[1]) e.getKey().invalidateSelf();
-        }
+        refreshPanels(false);
         return true;
     };
 
@@ -64,6 +63,9 @@ public final class GlassHost extends FrameLayout {
     public GlassHost(Context context, AttributeSet attrs) {
         super(context, attrs);
         setWillNotDraw(false);
+        bleed = Math.round(64 * context.getResources().getDisplayMetrics().density);
+        backgroundNode.setClipToBounds(false);
+        pageNode.setClipToBounds(false);
     }
 
     void setBackdrop(Drawable d) {
@@ -71,6 +73,7 @@ public final class GlassHost extends FrameLayout {
         backdrop = d;
         if (d != null) d.setCallback(this);
         invalidate();
+        refreshPanels(true);
     }
 
     Drawable backdrop() {
@@ -84,8 +87,41 @@ public final class GlassHost extends FrameLayout {
 
     @Override
     public void invalidateDrawable(@NonNull Drawable drawable) {
-        if (drawable == backdrop) invalidate();
-        else super.invalidateDrawable(drawable);
+        if (drawable == backdrop) {
+            // runs in the animation phase of the frame, before traversal: every visible glass
+            // layer picks up this frame's backdrop
+            invalidate();
+            refreshPanels(true);
+        } else {
+            super.invalidateDrawable(drawable);
+        }
+    }
+
+    /**
+     * Re-records visible glass. {@code all}: the backdrop changed, refresh every visible panel;
+     * otherwise only panels whose transform relative to the window changed.
+     */
+    private void refreshPanels(boolean all) {
+        if (tracked.isEmpty()) return;
+        scratchList.clear();
+        Iterator<Map.Entry<Glass.Panel, View>> it = tracked.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Glass.Panel, View> e = it.next();
+            View v = e.getValue();
+            if (v == null || !v.isAttachedToWindow()) {
+                it.remove();
+                continue;
+            }
+            if (!v.isShown() || !v.getGlobalVisibleRect(visible)) continue;
+            if (!all) {
+                if (!viewToHost(v, scratchMatrix)) continue;
+                scratchMatrix.getValues(scratchValues);
+                if (Arrays.equals(scratchValues, e.getKey().lastMatrix)) continue;
+            }
+            scratchList.add(e.getKey());
+        }
+        for (Glass.Panel p : scratchList) p.invalidateSelf();
+        scratchList.clear();
     }
 
     @Override
@@ -121,13 +157,24 @@ public final class GlassHost extends FrameLayout {
         return indexOfChild(child) == 0 ? backgroundNode : pageNode;
     }
 
-    /** Position of {@code v} relative to this host, written to {@code out} (and returned). */
-    int[] offsetOf(View v, int[] out) {
-        getLocationInWindow(hostLoc);
-        v.getLocationInWindow(viewLoc);
-        out[0] = viewLoc[0] - hostLoc[0];
-        out[1] = viewLoc[1] - hostLoc[1];
-        return out;
+    /**
+     * The transform from {@code v}'s local coordinates to this host's: each ancestor's own
+     * transform (translation, scale, rotation), position and its parent's scroll.
+     */
+    boolean viewToHost(View v, Matrix out) {
+        out.reset();
+        View cur = v;
+        while (cur != this) {
+            Matrix m = cur.getMatrix();
+            if (!m.isIdentity()) out.postConcat(m);
+            out.postTranslate(cur.getLeft(), cur.getTop());
+            ViewParent p = cur.getParent();
+            if (!(p instanceof View)) return false;
+            View pv = (View) p;
+            out.postTranslate(-pv.getScrollX(), -pv.getScrollY());
+            cur = pv;
+        }
+        return true;
     }
 
     void track(Glass.Panel panel, View v) {
@@ -137,12 +184,15 @@ public final class GlassHost extends FrameLayout {
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         int w = getWidth(), h = getHeight();
-        if (backdrop != null) backdrop.setBounds(0, 0, w, h);
         if (!canvas.isHardwareAccelerated() || w == 0 || h == 0) {
-            if (backdrop != null) backdrop.draw(canvas);
+            if (backdrop != null) {
+                backdrop.setBounds(0, 0, w, h);
+                backdrop.draw(canvas);
+            }
             super.dispatchDraw(canvas);
             return;
         }
+        if (backdrop != null) backdrop.setBounds(-bleed, -bleed, w + bleed, h + bleed);
         long time = getDrawingTime();
         backgroundNode.setPosition(0, 0, w, h);
         RecordingCanvas rc = backgroundNode.beginRecording(w, h);

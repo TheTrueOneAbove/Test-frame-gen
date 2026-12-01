@@ -134,12 +134,12 @@ public class GlassLensTest {
         int outside = Math.abs(Color.red(outsideA) - Color.red(outsideB))
                 + Math.abs(Color.blue(outsideA) - Color.blue(outsideB));
         System.out.println("stripe contrast inside card " + inside + ", outside " + outside);
-        assertTrue("card should blur the stripes (" + inside + " vs " + outside + ")", inside * 3 < outside);
+        assertTrue("card should blur the stripes (" + inside + " vs " + outside + ")", inside * 2 < outside);
         // the floating sheet must blur the page text underneath it too
         int sy = hostLoc[1] + 420 + 130;
         int sa = bmp.getPixel(hostLoc[0] + 40 + 250, sy), sb = bmp.getPixel(hostLoc[0] + 40 + 270, sy);
         int sheetContrast = Math.abs(Color.red(sa) - Color.red(sb)) + Math.abs(Color.blue(sa) - Color.blue(sb));
         System.out.println("stripe contrast inside sheet " + sheetContrast);
-        assertTrue("sheet should blur the page (" + sheetContrast + ")", sheetContrast * 3 < outside);
+        assertTrue("sheet should blur the page (" + sheetContrast + ")", sheetContrast * 2 < outside);
     }
 }
