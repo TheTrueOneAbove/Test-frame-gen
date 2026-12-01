@@ -32,6 +32,6 @@ void main() {
             best = a;
         }
     }
-    float cost = imageLoad(uIn, id).z;
-    imageStore(uOut, id, vec4(v[best], cost, 1.0));
+    vec4 own = imageLoad(uIn, id);
+    imageStore(uOut, id, vec4(v[best], own.z, own.w)); // .w: normalised cost, for scene.comp
 }

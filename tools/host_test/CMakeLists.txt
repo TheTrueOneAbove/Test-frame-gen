@@ -29,6 +29,8 @@ add_executable(lsfg_test lsfg_test.cpp ${ENGINE})
 target_include_directories(lsfg_test PRIVATE ${CPP}/lsfg/backend/src)
 target_link_libraries(lsfg_test lsfgvk dxbc ${VULKAN_LIB})
 
+add_executable(game_test game_test.cpp ${ENGINE})
+target_link_libraries(game_test ${VULKAN_LIB})
 add_executable(fsr_test fsr_test.cpp ${ENGINE})
 target_link_libraries(fsr_test ${VULKAN_LIB})
 

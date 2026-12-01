@@ -215,7 +215,7 @@ public class ScreenshotTest {
     public void processorSection() throws Exception {
         MainActivity act = start(Prefs.THEME_GLASS);
         // after start(): its setup applies a preset, which resets the processor
-        new Prefs(RuntimeEnvironment.getApplication()).putInt("processor", NativeEngine.PROCESSOR_HYBRID);
+        new Prefs(RuntimeEnvironment.getApplication()).putInt("processor", NativeEngine.PROCESSOR_LSFG_CPU);
         act.findViewById(R.id.nav_generator).performClick();
         settle();
         TextView label = findText(act.findViewById(R.id.page_container), "Processor");

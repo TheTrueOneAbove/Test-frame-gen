@@ -31,6 +31,11 @@ static_assert(sizeof(SearchPush) == 48, "push layout");
 struct SmoothPush {
     int32_t w, h;
 };
+struct ScenePush {
+    int32_t w, h;
+    float badCost; ///< best-match cost above which a texel found no match
+    float lo, hi;  ///< share of such texels where confidence starts to drop / reaches 0
+};
 
 constexpr int kFlagCoarse = 1;
 constexpr int kFlagTemporal = 2;
@@ -38,6 +43,7 @@ constexpr int kFlagWindow = 4;
 constexpr int kFlagQuarter = 8;
 constexpr int kCoarseRadius = 4; // window radius on the coarsest level
 constexpr int kMidRadius = 2;    // window radius on intermediate levels
+constexpr int kFineRadius = 5;   // window radius on the level above the finest
 constexpr float kLambda = 0.004F;
 
 } // namespace
@@ -146,7 +152,8 @@ bool FlowInterp::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
         !makePipe(down_, spv::down_comp, sizeof(spv::down_comp), {CIS, SI}, sizeof(DownPush), cache, err) ||
         !makePipe(search_, spv::search_comp, sizeof(spv::search_comp), {CIS, CIS, CIS, CIS, SI},
                   sizeof(SearchPush), cache, err) ||
-        !makePipe(smooth_, spv::smooth_comp, sizeof(spv::smooth_comp), {SI, SI}, sizeof(SmoothPush), cache, err)) {
+        !makePipe(smooth_, spv::smooth_comp, sizeof(spv::smooth_comp), {SI, SI}, sizeof(SmoothPush), cache, err) ||
+        !makePipe(scene_, spv::scene_comp, sizeof(spv::scene_comp), {SI}, sizeof(ScenePush), cache, err)) {
         destroy();
         return false;
     }
@@ -191,7 +198,8 @@ bool FlowInterp::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
     }
 
     // Descriptor sets.
-    const uint32_t setCount = static_cast<uint32_t>(2 * (1 + (n - 1) + n + 1));
+    // per frame slot: luma, downsamples, searches, smooth, scene
+    const uint32_t setCount = static_cast<uint32_t>(2 * (1 + (n - 1) + n + 1 + 1));
     const VkDescriptorPoolSize sizes[] = {
         {CIS, setCount * 4},
         {SI, setCount * 2},
@@ -230,7 +238,8 @@ bool FlowInterp::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
         const int p = 1 - c;
         lumaSet_[c] = alloc(luma_.setLayout);
         smoothSet_[c] = alloc(smooth_.setLayout);
-        if (!lumaSet_[c] || !smoothSet_[c]) {
+        sceneSet_[c] = alloc(scene_.setLayout);
+        if (!lumaSet_[c] || !smoothSet_[c] || !sceneSet_[c]) {
             err = "interp: descriptor allocation";
             destroy();
             return false;
@@ -248,6 +257,8 @@ bool FlowInterp::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
             const VkWriteDescriptorSet w[] = {writeStorage(smoothSet_[c], 0, &i0),
                                               writeStorage(smoothSet_[c], 1, &i1)};
             vkUpdateDescriptorSets(device_, 2, w, 0, nullptr);
+            const VkWriteDescriptorSet ws = writeStorage(sceneSet_[c], 0, &i1);
+            vkUpdateDescriptorSets(device_, 1, &ws, 0, nullptr);
         }
         for (size_t l = 0; l + 1 < n; l++) {
             downSet_[c][l] = alloc(down_.setLayout);
@@ -302,12 +313,14 @@ void FlowInterp::destroy() {
     destroyPipe(down_);
     destroyPipe(search_);
     destroyPipe(smooth_);
+    destroyPipe(scene_);
     if (sampler_) vkDestroySampler(device_, sampler_, nullptr);
     sampler_ = VK_NULL_HANDLE;
     lumaSet_ = {};
     downSet_ = {};
     searchSet_ = {};
     smoothSet_ = {};
+    sceneSet_ = {};
     levels_.clear();
     device_ = VK_NULL_HANDLE;
 }
@@ -387,7 +400,9 @@ void FlowInterp::recordAnalysis(VkCommandBuffer cmd, int cur, bool hasPrev) {
             sp.flags |= kFlagCoarse;
             if (!finest) {
                 sp.flags |= kFlagWindow;
-                sp.radius = kMidRadius;
+                // the level above the finest still resolves small fast objects (enemies,
+                // projectiles) that vanish on the coarser levels: search it widely
+                sp.radius = li == 1 ? kFineRadius : kMidRadius;
             }
         }
         if (finest)
@@ -405,6 +420,15 @@ void FlowInterp::recordAnalysis(VkCommandBuffer cmd, int cur, bool hasPrev) {
     computeBarrier();
     const SmoothPush smp{static_cast<int32_t>(levels_[0].width), static_cast<int32_t>(levels_[0].height)};
     dispatch(cmd, smooth_, smoothSet_[c], &smp, sizeof(smp), levels_[0]);
+
+    // scene change: how much of the frame found a match (one workgroup)
+    computeBarrier();
+    const ScenePush scp{static_cast<int32_t>(levels_[0].width), static_cast<int32_t>(levels_[0].height),
+                        sceneBadCost, sceneLo, sceneHi};
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, scene_.pipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, scene_.layout, 0, 1, &sceneSet_[c], 0, nullptr);
+    vkCmdPushConstants(cmd, scene_.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(scp), &scp);
+    vkCmdDispatch(cmd, 1, 1, 1);
 }
 
 } // namespace fg

@@ -95,31 +95,44 @@ inline int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 inline int floorHalf(int d) { return d >> 1; } // arithmetic shift: floor(d / 2)
 
 /// Sum of |prev(x - a) - cur(x + b)| over a B x B window at (x0, y0).
+// Mean-removed SAD of a BxB block: insensitive to brightness changes between the
+// frames (lighting, flicker, exposure); a quarter of the mean difference is kept
+// so flat dark areas don't match flat bright ones.
 template <int B>
 int sad(const Plane& prev, const Plane& cur, int x0, int y0, int dx, int dy) {
     const int ax = floorHalf(dx), ay = floorHalf(dy);
     const int bx = dx - ax, by = dy - ay;
     const int px = x0 - ax, py = y0 - ay, cx = x0 + bx, cy = y0 + by;
-    int s = 0;
+    int pv[B * B], cv[B * B];
+    int sp = 0, sc = 0;
     if (px >= 0 && py >= 0 && cx >= 0 && cy >= 0 && px + B <= prev.w && py + B <= prev.h &&
         cx + B <= cur.w && cy + B <= cur.h) {
         for (int r = 0; r < B; r++) {
             const uint8_t* p = prev.row(py + r) + px;
             const uint8_t* c = cur.row(cy + r) + cx;
-            for (int k = 0; k < B; k++)
-                s += std::abs(static_cast<int>(p[k]) - static_cast<int>(c[k]));
+            for (int k = 0; k < B; k++) {
+                pv[r * B + k] = p[k];
+                cv[r * B + k] = c[k];
+                sp += p[k];
+                sc += c[k];
+            }
         }
-        return s;
-    }
-    for (int r = 0; r < B; r++) {
-        const uint8_t* p = prev.row(clampi(py + r, 0, prev.h - 1));
-        const uint8_t* c = cur.row(clampi(cy + r, 0, cur.h - 1));
-        for (int k = 0; k < B; k++) {
-            s += std::abs(static_cast<int>(p[clampi(px + k, 0, prev.w - 1)]) -
-                          static_cast<int>(c[clampi(cx + k, 0, cur.w - 1)]));
+    } else {
+        for (int r = 0; r < B; r++) {
+            const uint8_t* p = prev.row(clampi(py + r, 0, prev.h - 1));
+            const uint8_t* c = cur.row(clampi(cy + r, 0, cur.h - 1));
+            for (int k = 0; k < B; k++) {
+                pv[r * B + k] = p[clampi(px + k, 0, prev.w - 1)];
+                cv[r * B + k] = c[clampi(cx + k, 0, cur.w - 1)];
+                sp += pv[r * B + k];
+                sc += cv[r * B + k];
+            }
         }
     }
-    return s;
+    const int d = (sp - sc) / (B * B); // mean difference
+    int s = 0;
+    for (int n = 0; n < B * B; n++) s += std::abs(pv[n] - cv[n] - d);
+    return s + (B * B) * std::abs(d) / 4;
 }
 
 using SadFn = int (*)(const Plane&, const Plane&, int, int, int, int);
@@ -337,6 +350,14 @@ void warp(const uint8_t* prev, int prevStride, const uint8_t* cur, int curStride
     const int wt = std::clamp(static_cast<int>(std::lround(t * 256.0F)), 0, 256); // weight of cur
     const bool nearPrev = t < 0.5F;
     const float invCell = 1.0F / static_cast<float>(f.cell);
+    // scene change (cut, flash, menu): most of the frame found no match, so motion can
+    // only make a ghost; show the nearer real frame (same rule as the GPU path)
+    size_t unmatched = 0;
+    for (float c : f.cost) unmatched += c > 0.06F ? 1 : 0;
+    if (!f.cost.empty() && static_cast<float>(unmatched) > 0.45F * static_cast<float>(f.cost.size())) {
+        copy(nearPrev ? prev : cur, nearPrev ? prevStride : curStride, width, height, dst, dstStride, pool);
+        return;
+    }
     pool.run(tilesY, [&](int ty0, int ty1) {
         for (int ty = ty0; ty < ty1; ty++) {
             const int y0 = ty * 4, y1 = std::min(height, y0 + 4);
@@ -390,6 +411,8 @@ void warp(const uint8_t* prev, int prevStride, const uint8_t* cur, int curStride
                         break; // the blended vector already matches (smooth motion): done
                 }
                 const float cost = ccost[pick];
+                const int fullX = bx - ax, fullY = by - ay; // whole prev -> cur motion of the tile
+                const bool moving = fullX != 0 || fullY != 0;
                 // reliability of the vector (same curve as the GPU warp): 256 = trust it
                 const int vecConf = clampi(static_cast<int>((1.0F - (cost - 0.05F) * 8.0F) * 256.0F), 0, 256);
                 for (int y = y0; y < y1; y++) {
@@ -398,7 +421,24 @@ void warp(const uint8_t* prev, int prevStride, const uint8_t* cur, int curStride
                     const uint8_t* praw = nearPrev ? prev + static_cast<size_t>(y) * prevStride * 4
                                                    : cur + static_cast<size_t>(y) * curStride * 4;
                     uint8_t* out = dst + static_cast<size_t>(y) * dstStride * 4;
+                    const uint8_t* sp = prev + static_cast<size_t>(y) * prevStride * 4;
+                    const uint8_t* sc = cur + static_cast<size_t>(y) * curStride * 4;
+                    const uint8_t* fw = cur + static_cast<size_t>(clampi(y + fullY, 0, height - 1)) * curStride * 4;
                     for (int x = x0; x < x1; x++) {
+                        if (moving) {
+                            // static pixels (HUD, crosshair, text): the same in both frames
+                            // here, while their content did not move along with the tile
+                            const int e = std::abs(static_cast<int>(sp[x * 4 + 1]) - static_cast<int>(sc[x * 4 + 1]));
+                            const int moved = std::abs(static_cast<int>(sp[x * 4 + 1]) -
+                                                       static_cast<int>(fw[clampi(x + fullX, 0, width - 1) * 4 + 1]));
+                            if (e < 6 && moved > e + 32) {
+                                for (int ch = 0; ch < 3; ch++)
+                                    out[x * 4 + ch] = static_cast<uint8_t>(
+                                        sp[x * 4 + ch] + (((sc[x * 4 + ch] - sp[x * 4 + ch]) * wt) >> 8));
+                                out[x * 4 + 3] = 255;
+                                continue;
+                            }
+                        }
                         const uint8_t* a = pa + clampi(x + ax, 0, width - 1) * 4;
                         const uint8_t* b = pb + clampi(x + bx, 0, width - 1) * 4;
                         const uint8_t* r = praw + x * 4;

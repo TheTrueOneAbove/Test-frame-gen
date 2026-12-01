@@ -41,7 +41,8 @@ final class AiTools implements AiClient.Tools {
 
     static final String[] PRESET_IDS = {"snapdragon_8_elite", "balanced", "max_smoothness", "best_quality",
         "battery_saver", "gpu_heavy_games", "meta_quest", "galaxy_s25_dex_120hz"};
-    private static final String[] PROCESSORS = {"gpu", "cpu_gpu", "cpu"};
+    /** index = NativeEngine.PROCESSOR_* */
+    private static final String[] PROCESSORS = {"gpu", "cpu_gpu", "cpu", "lsfg_cpu"};
     private static final String[] GENERATORS = {"auto", "lsfg", "builtin"};
     private static final String[] QUALITIES = {"fast", "balanced", "quality"};
     private static final String[] ORIENTATIONS = {"landscape", "portrait", "current"};
@@ -155,9 +156,11 @@ final class AiTools implements AiClient.Tools {
                     .put("pre_rotation", boolProp("Swapchain pre-rotation."))
                     .put("shizuku_orientation", enumProp("Virtual display orientation in Shizuku mode.", ORIENTATIONS))
                     .put("restart_game_on_launch", boolProp("Restart the game when launching in Shizuku mode."))
-                    .put("processor", enumProp("Where frame generation runs: gpu (fastest, needed for LSFG), "
-                            + "cpu_gpu (CPU motion search + light GPU drawing; best for GPU-heavy games), cpu "
-                            + "(no GPU use at all). Applies on the next launch.", PROCESSORS))
+                    .put("processor", enumProp("Where frame generation runs: gpu (fastest, LSFG or built-in), "
+                            + "lsfg_cpu (LSFG on the GPU while the game has headroom; when the game loses frames "
+                            + "the CPU takes over the motion search - best for GPU-heavy games with Lossless.dll), "
+                            + "cpu_gpu (CPU motion search + light GPU drawing), cpu (no GPU use at all). LSFG itself "
+                            + "only runs on the GPU. Applies on the next launch.", PROCESSORS))
                     .put("protect_game_fps", boolProp("Ease off automatically and give the game GPU priority when "
                             + "frame generation costs the game frames."))
                     .put("background_color", new JSONObject().put("type", "string").put("description",
@@ -378,7 +381,7 @@ final class AiTools implements AiClient.Tools {
                 case "restart_game_on_launch": err = putBool(p, "restartApp", v, changed, "restart on launch"); break;
                 case "processor": {
                     int pr = indexOf(PROCESSORS, v);
-                    if (pr < 0) err = "expected gpu, cpu_gpu or cpu";
+                    if (pr < 0) err = "expected gpu, lsfg_cpu, cpu_gpu or cpu";
                     else { p.putInt("processor", pr); changed.add("processor " + v); tuning = true; }
                     break;
                 }

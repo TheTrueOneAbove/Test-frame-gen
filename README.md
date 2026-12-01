@@ -12,11 +12,11 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 
 ## ⬇ Download
 
-**Phones: [Download FrameGen-v1.6.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.6.1.apk)**
-(13.7 MB, sha256 `1f0a99d7fb3113f47656c693c36a586aa9bf0b889d1b0515c87d1896f50a37bc`)
+**Phones: [Download FrameGen-v1.7.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.7.0.apk)**
+(13.7 MB, sha256 `04e103fec9228e06b47db397f1e38462f2e8673cc606366afcc96c25515b6086`)
 
-**Meta Quest 3 / 3S: [Download FrameGenVR-v1.2.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.2.1.apk)**
-(13.7 MB, sha256 `404859c51332ea5696464e94dba78de02ab448c61eae13c4b47f1c27eba9edbf`) - see [FrameGen VR](#framegen-vr-meta-quest-3--3s) below.
+**Meta Quest 3 / 3S: [Download FrameGenVR-v1.3.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.3.0.apk)**
+(13.7 MB, sha256 `3ddbb16ed80f1a9b8f7ff433bdf17286fd9d4454cdfd39160702c6eb99f2cc28`) - see [FrameGen VR](#framegen-vr-meta-quest-3--3s) below.
 
 Open the link on your phone and install the file. If Android asks, allow
 installs from your browser or file manager. The same files are in this repo
@@ -29,6 +29,7 @@ key, so it installs over the previous one. FrameGen VR is a separate app
 
 | Version | APK | Highlights |
 |---|---|---|
+| 1.7.0 | [FrameGen-v1.7.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.7.0.apk) | rebuilt built-in generator, LSFG + CPU |
 | 1.6.1 | [FrameGen-v1.6.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.6.1.apk) | redesigned menu: glass dock, animations, fixes |
 | 1.6.0 | [FrameGen-v1.6.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.6.0.apk) | AMD FSR 1 upscaling, Samsung DeX, S25 + cooler DeX preset |
 | 1.5.1 | [FrameGen-v1.5.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.1.apk) | fix: glass could keep redrawing after moving |
@@ -39,7 +40,8 @@ key, so it installs over the previous one. FrameGen VR is a separate app
 | 1.1.0 | [FrameGen-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.1.0.apk) | DXBC Lossless.dll support, launcher UI |
 | 1.0.0 | [FrameGen-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.0.0.apk) | first release |
 
-FrameGen VR: [FrameGenVR-v1.2.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.2.1.apk) (new controls and animations),
+FrameGen VR: [FrameGenVR-v1.3.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.3.0.apk) (rebuilt built-in generator),
+[FrameGenVR-v1.2.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.2.1.apk) (new controls and animations),
 [FrameGenVR-v1.2.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.2.0.apk) (FSR 1 upscaling),
 [FrameGenVR-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.1.0.apk) (VR-friendly menu),
 [FrameGenVR-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.0.0.apk) (first release).
@@ -47,6 +49,41 @@ FrameGen VR: [FrameGenVR-v1.2.1.apk](https://raw.githubusercontent.com/TheTrueOn
 To publish them all as GitHub releases, open **Actions → Publish releases → Run
 workflow**. Versions that already have a release are skipped. FrameGen VR gets
 its own releases (tags `vr-v1.0.0`, ...).
+
+**New in 1.7.0**
+* **The built-in generator, rebuilt for real games.** A new game-like test
+  (`game_test`) found where the old generator broke, and each failure is fixed:
+  * **HUDs, crosshairs, menus and text** used to be dragged along with the
+    moving world, which made them wobble and smear. A pixel is now recognised as
+    static when it matches in both frames and its content did not move with the
+    scene. HUD quality went from about 30 dB to 36-47 dB.
+  * **Lighting changes** (shader lighting, flicker, bloom, auto-exposure)
+    threw the motion search off and broke the picture into blocks. Matching now
+    ignores brightness changes: 23.6 → 32.0 dB, and badly wrong pixels went from
+    4.5 % to 0.35 %.
+  * **Coloured objects on a background of similar brightness** (for example a
+    red enemy on green ground) were invisible to the motion search, which looked
+    at brightness only. It now uses colour too, so fast enemies and projectiles
+    stop splitting into two ghosts.
+  * **Scene cuts, flashes and menus opening** produced a ghosted mix of two
+    unrelated pictures. A new detector notices when most of the frame found no
+    real match and shows the nearer real frame instead.
+  * Fast small objects are searched more widely, and every pixel considers a
+    wider ring of motion vectors.
+  * The CPU + GPU and CPU processors get the same brightness-proof matching,
+    static-HUD handling and scene-cut detection.
+* **New processor: LSFG + CPU** (**Tuning → Processor**). LSFG runs on the GPU
+  while the game has GPU to spare. When the game starts losing frames, the CPU
+  takes over finding the motion and the GPU only draws the frames. Once the game
+  recovers, LSFG comes back. LSFG itself can only run on the GPU: it is
+  Lossless Scaling's GPU shader pipeline. This mode makes it give way instead of
+  costing the game frames. The "GPU-heavy games" preset now uses it. Without
+  Lossless.dll it works like CPU + GPU.
+* If frame generation seems to do nothing, check the performance overlay:
+  * "protecting game (4)" means the game was below 24 fps and FrameGen stepped
+    back to protect it.
+  * "x1" means the display can't show more frames than the game already
+    renders (adaptive pacing).
 
 **New in 1.6.1**
 * **A redesigned menu.**
@@ -225,7 +262,7 @@ its own releases (tags `vr-v1.0.0`, ...).
 > * The assistant's Anthropic and OpenAI-compatible protocols, tool loop,
 >   retries and error handling are tested against a local mock server. It has
 >   not been tried against the live services.
-> * 1.2.0 has been used on a Galaxy S25. 1.3.0 to 1.6.1 have not been run on
+> * 1.2.0 has been used on a Galaxy S25. 1.3.0 to 1.7.0 have not been run on
 >   a physical device yet. The CPU generator is tested on synthetic motion
 >   (recovered vectors, quality vs. ground truth, timing); the glass fixes and
 >   the low-priority GPU queue are covered by tests too. Please report what you see.
@@ -263,6 +300,12 @@ would also add a frame of latency, which causes motion sickness. When a VR game
 drops frames, Quest already re-projects your head movement (time warp). So
 FrameGen VR fixes the *cause* of drops in VR games, and generates frames where
 that is possible: flat games.
+
+**New in FrameGen VR 1.3.0**
+* The rebuilt built-in generator of FrameGen 1.7.0 for flat games: static HUDs
+  and text stay sharp, lighting changes no longer break the picture into
+  blocks, coloured objects are tracked, and scene cuts show a real frame
+  instead of a ghost.
 
 **New in FrameGen VR 1.2.1**
 * The new glass choice controls and animations of FrameGen 1.6.1 (springing
@@ -320,7 +363,7 @@ and drain the battery faster.
 **Install and set up**
 1. Turn on Developer mode for the headset in the Meta Horizon phone app, then
    restart the headset.
-2. Install `FrameGenVR-v1.2.1.apk` and the Shizuku app with
+2. Install `FrameGenVR-v1.3.0.apk` and the Shizuku app with
    `adb install <file>.apk` (or SideQuest). Both appear under *Unknown sources*
    in the app library.
 3. Start Shizuku: connect the headset to a computer, allow USB debugging, and
@@ -458,9 +501,10 @@ If the GPU lacks a feature the shaders need, FrameGen says so and falls back
 to the built-in generator.
 
 ## Settings
-* **Processor:** GPU / CPU + GPU / CPU (see "New in 1.5.0"). Applies on the
-  next launch. If a game's frame rate drops a lot when FrameGen starts, the
-  game needs the whole GPU: use CPU + GPU, or CPU.
+* **Processor:** GPU / LSFG + CPU / CPU + GPU / CPU (see "New in 1.5.0" and
+  "New in 1.7.0"). Applies on the next launch. If a game's frame rate drops a
+  lot when FrameGen starts, the game needs the whole GPU. Use LSFG + CPU
+  (LSFG when possible, the CPU otherwise), CPU + GPU, or CPU.
 * **Protect game FPS:** eases off automatically when FrameGen costs the game
   frames, and runs FrameGen's GPU work at low priority.
 * **Generator:** Auto (LSFG if imported) / LSFG only / Built-in only.
@@ -554,8 +598,31 @@ background move at known speeds.
 
 | Scene | Motion vector (true) | Generated | 50 % blend | Repeat frame |
 |---|---|---|---|---|
-| Square 20 px/frame | 19.9, 5.9 (20, 6) | **36.3 dB** | 29.6 dB | 27.3 dB |
-| Square 36 px/frame | 36.0, −10.3 (36, −10) | **30.7 dB** | 27.7 dB | 25.5 dB |
+| Square 20 px/frame | 19.9, 5.7 (20, 6) | **42.9 dB** | 29.6 dB | 27.3 dB |
+| Square 36 px/frame | 36.0, −10.1 (36, −10) | **36.0 dB** | 27.7 dB | 25.5 dB |
+
+**`game_test`** runs the built-in generator on game-like content:
+* a textured world with buildings and lit windows;
+* a static HUD (health bar, minimap, crosshair, text);
+* fast enemies, a parallax sky, lighting flicker and grain, a turning camera
+  and a scene cut.
+
+It reports quality overall and on the HUD only, and the share of badly wrong
+pixels (more than 48/255 off). Each scene must beat blending by 4 dB, keep the
+HUD above 33 dB, and break less than 1.5 % of the pixels. After a cut the
+output must be a real frame.
+
+| Scene | Generated | 50 % blend | Repeat | HUD (gen / blend) | Badly wrong (gen / repeat) |
+|---|---|---|---|---|---|
+| Pan + HUD + enemies | **32.7 dB** | 24.1 dB | 22.1 dB | 39.5 / 68.5 dB | 0.48 % / 6.7 % |
+| Fast pan, 36 px/frame | **29.6 dB** | 22.4 dB | 20.0 dB | 36.3 / 59.7 dB | 1.15 % / 10.6 % |
+| Parallax | **33.4 dB** | 25.6 dB | 23.5 dB | 35.7 / 66.6 dB | 0.38 % / 4.9 % |
+| Lighting flicker + grain | **32.0 dB** | 24.3 dB | 22.1 dB | 42.7 / 69.6 dB | 0.35 % / 5.9 % |
+| Camera turn, 2°/frame | **33.6 dB** | 25.6 dB | 23.3 dB | 42.9 / 73.1 dB | 0.39 % / 5.6 % |
+| Scene cut | **real frame** | ghost | – | – | 0 % |
+
+Before 1.7.0 the same test gave 31.4 / 28.9 / 32.9 / **23.6** / 31.9 dB and a
+ghosted frame (19 dB) after the cut. The HUD scored about 30 dB.
 
 **`fsr_test`** checks FSR 1 as the presenter runs it. It renders a scene with
 hard-edged shapes, thin lines and text-like bars at a low and at the target
@@ -595,6 +662,7 @@ cmake -S tools/host_test -B /tmp/fg-host -G Ninja \
 cmake --build /tmp/fg-host
 VK_ICD_FILENAMES=/path/to/lvp_icd.json /tmp/fg-host/interp_test
 VK_ICD_FILENAMES=/path/to/lvp_icd.json /tmp/fg-host/fsr_test
+VK_ICD_FILENAMES=/path/to/lvp_icd.json /tmp/fg-host/game_test
 VK_ICD_FILENAMES=/path/to/lvp_icd.json /tmp/fg-host/lsfg_test /path/to/Lossless.dll
 ```
 
