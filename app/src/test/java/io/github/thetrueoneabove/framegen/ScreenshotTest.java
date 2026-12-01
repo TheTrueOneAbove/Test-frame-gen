@@ -196,6 +196,31 @@ public class ScreenshotTest {
         ai.setKey(AiProvider.ANTHROPIC, "");
     }
 
+    /** Custom background colour: library, plus the tuning page scrolled to the colour picker. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
+    public void customBackground() throws Exception {
+        new Prefs(RuntimeEnvironment.getApplication()).setBackground(Prefs.BG_CUSTOM, 0xFFE11D48);
+        MainActivity act = start(Prefs.THEME_GLASS);
+        shoot(act, "custom_bg_library");
+        NavigationRailView rail = act.findViewById(R.id.nav_rail);
+        rail.setSelectedItemId(R.id.nav_generator);
+        settle();
+        android.view.ViewGroup container = act.findViewById(R.id.page_container);
+        for (int i = 0; i < container.getChildCount(); i++) {
+            View page = container.getChildAt(i);
+            if (page.getVisibility() == View.VISIBLE && page instanceof android.view.ViewGroup) {
+                View scroll = ((android.view.ViewGroup) page).getChildAt(0);
+                if (scroll instanceof android.widget.ScrollView) {
+                    ((android.widget.ScrollView) scroll).fullScroll(View.FOCUS_DOWN);
+                }
+            }
+        }
+        settle();
+        shoot(act, "custom_bg_picker");
+        new Prefs(RuntimeEnvironment.getApplication()).setBackground(Prefs.BG_AURORA, Prefs.DEFAULT_BG_COLOR);
+    }
+
     @Test
     @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
     public void portrait() throws Exception {

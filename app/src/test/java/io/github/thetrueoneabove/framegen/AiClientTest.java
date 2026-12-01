@@ -415,6 +415,16 @@ public class AiClientTest {
         assertEquals("battery_saver", status.getJSONObject("settings").getString("active_preset"));
         assertEquals(120, status.getJSONObject("device").getInt("display_refresh_hz"));
 
+        r = tools.run("update_settings", new JSONObject().put("background_color", "#e11d48"));
+        assertEquals(Prefs.BG_CUSTOM, host.prefs.backgroundStyle());
+        assertEquals(0xFFE11D48, host.prefs.backgroundColor());
+        assertEquals("Changed background #E11D48", r.summary);
+        tools.run("update_settings", new JSONObject().put("background_color", "aurora"));
+        assertEquals(Prefs.BG_AURORA, host.prefs.backgroundStyle());
+        assertTrue(tools.run("update_settings", new JSONObject().put("background_color", "crimson")).error);
+        assertEquals("aurora", new JSONObject(tools.run("get_status", new JSONObject()).json)
+                .getJSONObject("settings").getString("background_color"));
+
         tools.run("open_page", new JSONObject().put("page", "setup"));
         assertEquals("setup", host.page);
         assertTrue(tools.run("nope", new JSONObject()).error);

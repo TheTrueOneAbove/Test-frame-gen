@@ -363,4 +363,68 @@ final class UiKit {
         icon.setImageResource(ok ? R.drawable.ic_check_circle : R.drawable.ic_error);
         tint(icon, ok ? R.color.fg_ok : R.color.fg_warn);
     }
+
+    /** A round colour choice; colour 0 draws the multi-colour Aurora swatch. */
+    static final class Swatch extends View {
+        private final android.graphics.Paint fill = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint ring = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint edge = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final int color;
+        private final float dp;
+        private boolean chosen;
+
+        Swatch(Context ctx, int color) {
+            super(ctx);
+            this.color = color;
+            dp = ctx.getResources().getDisplayMetrics().density;
+            ring.setStyle(android.graphics.Paint.Style.STROKE);
+            ring.setStrokeWidth(2.5f * dp);
+            ring.setColor(0xFFFFFFFF);
+            edge.setStyle(android.graphics.Paint.Style.STROKE);
+            edge.setStrokeWidth(Math.max(1f, 0.75f * dp));
+            edge.setColor(0x40FFFFFF);
+            setFocusable(true);
+        }
+
+        void setChosen(boolean c) {
+            if (chosen == c) return;
+            chosen = c;
+            setSelected(c);
+            invalidate();
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            if (color == 0) {
+                fill.setShader(new android.graphics.SweepGradient(w / 2f, h / 2f, new int[] {0xFF1D4ED8, 0xFF6D28D9,
+                    0xFFBE185D, 0xFF0891B2, 0xFF1D4ED8}, null));
+            } else {
+                fill.setColor(color);
+            }
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float r = Math.min(cx, cy) - 4 * dp;
+            float inner = chosen ? r - 4 * dp : r;
+            c.drawCircle(cx, cy, inner, fill);
+            c.drawCircle(cx, cy, inner, edge);
+            if (chosen) c.drawCircle(cx, cy, r, ring);
+        }
+    }
+
+    Swatch swatch(int color, String description, View.OnClickListener l) {
+        Swatch s = new Swatch(ctx, color);
+        s.setContentDescription(description);
+        s.setOnClickListener(l);
+        TypedValue tv = new TypedValue();
+        ctx.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
+        s.setForeground(ctx.getDrawable(tv.resourceId));
+        Glass.pressable(s);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(44), px(44));
+        lp.setMarginEnd(px(4));
+        s.setLayoutParams(lp);
+        return s;
+    }
 }

@@ -5,6 +5,7 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -594,11 +595,179 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 prefs.preRotate(), v -> setBool("preRotate", v));
 
         LinearLayout look = ui.section(p, "Appearance");
-        ui.segmented(look, null, new String[] {"Liquid glass", "AMOLED black"}, prefs.theme(), v -> {
+        ui.segmented(look, "Theme", new String[] {"Liquid glass", "AMOLED black"}, prefs.theme(), v -> {
             if (v == prefs.theme()) return;
             prefs.putInt("theme", v);
             recreate();
         });
+        if (prefs.theme() == Prefs.THEME_GLASS) {
+            buildBackgroundPicker(look);
+        } else {
+            ui.paragraph(look, "Background colours are available with the Liquid glass theme.");
+        }
+    }
+
+    // --- background colour ----------------------------------------------------------------
+
+    private static final int[] BG_PRESETS = {0xFF3B82F6, 0xFF8B5CF6, 0xFFEC4899, 0xFFEF4444, 0xFFF97316,
+        0xFFEAB308, 0xFF22C55E, 0xFF14B8A6, 0xFF06B6D4, 0xFFE5E7EB};
+    private final List<UiKit.Swatch> bgSwatches = new ArrayList<>();
+    private ColorSlider hueSlider, satSlider, valSlider;
+    private EditText hexField;
+    private final float[] bgHsv = new float[3];
+    private boolean bgSyncing;
+
+    private void buildBackgroundPicker(LinearLayout group) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.px(16), ui.px(14), ui.px(16), ui.px(14));
+        group.addView(box);
+        box.addView(ui.text("Background", R.style.FgRowTitle));
+        TextView sub = ui.text("Pick a colour for the glass to refract, or Aurora for the multi-colour default.",
+                R.style.FgBody);
+        sub.setPadding(0, ui.px(2), 0, ui.px(10));
+        box.addView(sub);
+
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setClipToPadding(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        hs.addView(row);
+        box.addView(hs);
+        bgSwatches.clear();
+        UiKit.Swatch aurora = ui.swatch(0, "Aurora", v -> chooseBackground(Prefs.BG_AURORA, prefs.backgroundColor()));
+        row.addView(aurora);
+        bgSwatches.add(aurora);
+        for (int c : BG_PRESETS) {
+            UiKit.Swatch sw = ui.swatch(c, String.format("#%06X", c & 0xFFFFFF),
+                    v -> chooseBackground(Prefs.BG_CUSTOM, c));
+            row.addView(sw);
+            bgSwatches.add(sw);
+        }
+
+        Color.colorToHSV(prefs.backgroundColor(), bgHsv);
+        hueSlider = colorSliderRow(box, "Hue");
+        satSlider = colorSliderRow(box, "Saturation");
+        valSlider = colorSliderRow(box, "Brightness");
+        hueSlider.setColors(new int[] {0xFFFF0000, 0xFFFFFF00, 0xFF00FF00, 0xFF00FFFF, 0xFF0000FF, 0xFFFF00FF,
+            0xFFFF0000});
+        hueSlider.setListener((v, done) -> {
+            bgHsv[0] = v * 360f;
+            onSliderColor(done);
+        });
+        satSlider.setListener((v, done) -> {
+            bgHsv[1] = v;
+            onSliderColor(done);
+        });
+        valSlider.setListener((v, done) -> {
+            bgHsv[2] = v;
+            onSliderColor(done);
+        });
+
+        LinearLayout hexRow = new LinearLayout(this);
+        hexRow.setOrientation(LinearLayout.HORIZONTAL);
+        hexRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        hexRow.setPadding(0, ui.px(6), 0, 0);
+        TextView hexLabel = ui.text("Hex", R.style.FgBody);
+        hexRow.addView(hexLabel, new LinearLayout.LayoutParams(ui.px(84), ViewGroup.LayoutParams.WRAP_CONTENT));
+        hexField = new EditText(this);
+        hexField.setBackground(Glass.panel(this, 14, Glass.Style.CONTROL));
+        hexField.setPadding(ui.px(14), ui.px(8), ui.px(14), ui.px(8));
+        hexField.setTextColor(getColor(R.color.fg_text));
+        hexField.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+        hexField.setSingleLine(true);
+        hexField.setFontFeatureSettings("tnum");
+        hexField.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        hexField.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        hexField.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(7)});
+        hexField.setContentDescription("Background colour as a hex code");
+        hexField.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence q, int a, int b, int c) {}
+
+            @Override
+            public void onTextChanged(CharSequence q, int a, int b, int c) {}
+
+            @Override
+            public void afterTextChanged(Editable e) {
+                if (bgSyncing) return;
+                Integer c = parseHex(e.toString());
+                if (c != null) chooseBackground(Prefs.BG_CUSTOM, c);
+            }
+        });
+        hexRow.addView(hexField, new LinearLayout.LayoutParams(ui.px(130), ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(hexRow);
+        syncBackgroundControls();
+    }
+
+    private ColorSlider colorSliderRow(LinearLayout box, String label) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(0, ui.px(4), 0, 0);
+        row.addView(ui.text(label, R.style.FgBody), new LinearLayout.LayoutParams(ui.px(84),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        ColorSlider s = new ColorSlider(this);
+        s.setContentDescription("Background " + label.toLowerCase(java.util.Locale.ROOT));
+        row.addView(s, new LinearLayout.LayoutParams(0, ui.px(40), 1));
+        box.addView(row);
+        return s;
+    }
+
+    static Integer parseHex(String text) {
+        String t = text == null ? "" : text.trim();
+        if (t.startsWith("#")) t = t.substring(1);
+        if (!t.matches("[0-9a-fA-F]{6}")) return null;
+        return 0xFF000000 | Integer.parseInt(t, 16);
+    }
+
+    private void onSliderColor(boolean done) {
+        int c = Color.HSVToColor(bgHsv);
+        background.setPalette(c);
+        if (done) prefs.setBackground(Prefs.BG_CUSTOM, c);
+        syncBackgroundControls(c, Prefs.BG_CUSTOM, false);
+    }
+
+    /** Applies a background choice live and saves it. */
+    private void chooseBackground(int style, int color) {
+        prefs.setBackground(style, color);
+        background.setPalette(style == Prefs.BG_CUSTOM ? color : 0);
+        if (style == Prefs.BG_CUSTOM) Color.colorToHSV(color, bgHsv);
+        syncBackgroundControls();
+    }
+
+    private void syncBackgroundControls() {
+        syncBackgroundControls(prefs.backgroundColor(), prefs.backgroundStyle(), true);
+    }
+
+    /** Updates swatches, slider gradients and positions and the hex text without feedback loops. */
+    private void syncBackgroundControls(int color, int style, boolean moveSliders) {
+        if (hueSlider == null) return;
+        for (int i = 0; i < bgSwatches.size(); i++) {
+            boolean sel = i == 0 ? style == Prefs.BG_AURORA
+                    : style == Prefs.BG_CUSTOM && (BG_PRESETS[i - 1] | 0xFF000000) == (color | 0xFF000000);
+            bgSwatches.get(i).setChosen(sel);
+        }
+        float h = bgHsv[0], sat = bgHsv[1];
+        satSlider.setColors(new int[] {Color.HSVToColor(new float[] {h, 0f, Math.max(0.35f, bgHsv[2])}),
+            Color.HSVToColor(new float[] {h, 1f, Math.max(0.35f, bgHsv[2])})});
+        valSlider.setColors(new int[] {Color.BLACK, Color.HSVToColor(new float[] {h, sat, 1f})});
+        if (moveSliders) {
+            hueSlider.setValue(h / 360f);
+            satSlider.setValue(sat);
+            valSlider.setValue(bgHsv[2]);
+        }
+        String hex = String.format("#%06X", color & 0xFFFFFF);
+        if (hexField != null && !hexField.hasFocus() && !hex.contentEquals(hexField.getText())) {
+            bgSyncing = true;
+            hexField.setText(hex);
+            bgSyncing = false;
+        }
     }
 
     private void setBool(String key, boolean v) {
@@ -908,6 +1077,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     @Override
     public void settingsChanged() {
+        background.setPalette(prefs.backgroundStyle() == Prefs.BG_CUSTOM ? prefs.backgroundColor() : 0);
         rebuildTuning();
         syncLaunchPanel();
         pushSettings();

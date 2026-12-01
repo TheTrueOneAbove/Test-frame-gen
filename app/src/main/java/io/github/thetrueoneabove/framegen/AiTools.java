@@ -83,6 +83,8 @@ final class AiTools implements AiClient.Tools {
                 + "- You cannot start frame generation, grant permissions or import files: tell the user which "
                 + "button to press (Launch button, Setup page, LSFG page).\n"
                 + "- Never help obtain Lossless.dll other than from the user's own Lossless Scaling purchase.\n"
+                + "- The background colour only shows with the Liquid glass theme (not AMOLED); "
+                + "it can be changed with update_settings.\n"
                 + "- Be concise and practical: short paragraphs or a few bullet points, no tables, no headings.";
     }
 
@@ -114,7 +116,10 @@ final class AiTools implements AiClient.Tools {
                     .put("vsync_align", boolProp("Align presentation to vsync."))
                     .put("pre_rotation", boolProp("Swapchain pre-rotation."))
                     .put("shizuku_orientation", enumProp("Virtual display orientation in Shizuku mode.", ORIENTATIONS))
-                    .put("restart_game_on_launch", boolProp("Restart the game when launching in Shizuku mode."));
+                    .put("restart_game_on_launch", boolProp("Restart the game when launching in Shizuku mode."))
+                    .put("background_color", new JSONObject().put("type", "string").put("description",
+                            "Liquid glass background colour: \"aurora\" for the multi-colour default, or a hex "
+                                    + "colour like \"#EF4444\". Convert colour names to hex yourself."));
             a.put(spec("update_settings",
                     "Changes individual FrameGen settings. Only include the settings you want to change.", settings));
             a.put(spec("list_apps",
@@ -211,6 +216,9 @@ final class AiTools implements AiClient.Tools {
                 .put("pre_rotation", p.preRotate())
                 .put("shizuku_orientation", ORIENTATIONS[p.orientation()])
                 .put("restart_game_on_launch", p.restartApp())
+                .put("theme", p.theme() == Prefs.THEME_AMOLED ? "amoled" : "liquid_glass")
+                .put("background_color", p.backgroundStyle() == Prefs.BG_AURORA ? "aurora"
+                        : String.format("#%06X", p.backgroundColor() & 0xFFFFFF))
                 .put("active_preset", p.preset() >= 0 && p.preset() < PRESET_IDS.length
                         ? PRESET_IDS[p.preset()] : "custom");
         JSONObject o = new JSONObject()
@@ -290,6 +298,23 @@ final class AiTools implements AiClient.Tools {
                     break;
                 }
                 case "restart_game_on_launch": err = putBool(p, "restartApp", v, changed, "restart on launch"); break;
+                case "background_color": {
+                    if (!(v instanceof String)) {
+                        err = "expected \"aurora\" or a hex colour like #EF4444";
+                    } else if ("aurora".equalsIgnoreCase(((String) v).trim())) {
+                        p.setBackground(Prefs.BG_AURORA, p.backgroundColor());
+                        changed.add("background Aurora");
+                    } else {
+                        Integer c = MainActivity.parseHex((String) v);
+                        if (c == null) {
+                            err = "expected \"aurora\" or a hex colour like #EF4444";
+                        } else {
+                            p.setBackground(Prefs.BG_CUSTOM, c);
+                            changed.add(String.format("background #%06X", c & 0xFFFFFF));
+                        }
+                    }
+                    break;
+                }
                 default: err = "unknown setting";
             }
             if (err != null) rejected.put(new JSONObject().put("setting", k).put("error", err));

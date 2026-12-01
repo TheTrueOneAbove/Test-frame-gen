@@ -57,6 +57,18 @@ public final class Prefs {
 
     public int theme() { return clamp(sp.getInt("theme", THEME_GLASS), 0, 1); }
 
+    public static final int BG_AURORA = 0;
+    public static final int BG_CUSTOM = 1;
+    public static final int DEFAULT_BG_COLOR = 0xFF3B82F6;
+
+    /** Liquid glass background: the multi-colour Aurora palette or one custom colour. */
+    public int backgroundStyle() { return clamp(sp.getInt("bgStyle", BG_AURORA), 0, 1); }
+    public int backgroundColor() { return sp.getInt("bgColor", DEFAULT_BG_COLOR) | 0xFF000000; }
+
+    public void setBackground(int style, int color) {
+        sp.edit().putInt("bgStyle", style).putInt("bgColor", color | 0xFF000000).apply();
+    }
+
     // --- optimized presets ------------------------------------------------------------
     public static final int PRESET_ELITE = 0;    // Snapdragon 8 Elite (Galaxy S25)
     public static final int PRESET_BALANCED = 1;
