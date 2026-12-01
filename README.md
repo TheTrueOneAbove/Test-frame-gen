@@ -72,6 +72,7 @@ its own releases (tags `vr-v1.0.0`, ...).
     wider ring of motion vectors.
   * The CPU + GPU and CPU processors get the same brightness-proof matching,
     static-HUD handling and scene-cut detection.
+  ![Built-in generator before and after 1.7.0, on the game_test scenes](docs/generator-before-after.png)
 * **New processor: LSFG + CPU** (**Tuning → Processor**). LSFG runs on the GPU
   while the game has GPU to spare. When the game starts losing frames, the CPU
   takes over finding the motion and the GPU only draws the frames. Once the game
