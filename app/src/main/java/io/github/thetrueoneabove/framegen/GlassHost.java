@@ -108,7 +108,8 @@ public final class GlassHost extends FrameLayout {
         while (it.hasNext()) {
             Map.Entry<Glass.Panel, View> e = it.next();
             View v = e.getValue();
-            if (v == null || !v.isAttachedToWindow()) {
+            if (v == null || !v.isAttachedToWindow() || e.getKey().getCallback() != v) {
+                // detached, or the drawable is no longer this view's background
                 it.remove();
                 continue;
             }
@@ -117,6 +118,9 @@ public final class GlassHost extends FrameLayout {
                 if (!viewToHost(v, scratchMatrix)) continue;
                 scratchMatrix.getValues(scratchValues);
                 if (Arrays.equals(scratchValues, e.getKey().lastMatrix)) continue;
+                // one refresh per movement: remember the transform now, so a draw that doesn't
+                // record the lens (e.g. a software layer) can't cause an endless redraw loop
+                System.arraycopy(scratchValues, 0, e.getKey().lastMatrix, 0, 9);
             }
             scratchList.add(e.getKey());
         }

@@ -35,12 +35,19 @@ final class AppLibrary {
         final String activity;
         final String label;
         final boolean game;
+        /** Immersive VR app (Meta Quest): tuned with VR Boost instead of frame generation. */
+        final boolean vr;
 
         App(String pkg, String activity, String label, boolean game) {
+            this(pkg, activity, label, game, false);
+        }
+
+        App(String pkg, String activity, String label, boolean game, boolean vr) {
             this.pkg = pkg;
             this.activity = activity;
             this.label = label;
             this.game = game;
+            this.vr = vr;
         }
     }
 
@@ -55,11 +62,23 @@ final class AppLibrary {
         Context app = context.getApplicationContext();
         IO.execute(() -> {
             PackageManager pm = app.getPackageManager();
+            List<App> apps = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            if (BuildConfig.QUEST) {
+                // immersive Quest apps launch through their own category, not LAUNCHER
+                Intent vr = new Intent(Intent.ACTION_MAIN).addCategory(VrBoost.VR_CATEGORY);
+                for (ResolveInfo ri : pm.queryIntentActivities(vr, PackageManager.ResolveInfoFlags.of(0))) {
+                    if (ri.activityInfo == null || ri.activityInfo.packageName.equals(app.getPackageName())) continue;
+                    if (!seen.add(ri.activityInfo.packageName)) continue;
+                    apps.add(new App(ri.activityInfo.packageName, ri.activityInfo.name,
+                            String.valueOf(ri.loadLabel(pm)), true, true));
+                }
+            }
             Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
             List<ResolveInfo> infos = pm.queryIntentActivities(main, PackageManager.ResolveInfoFlags.of(0));
-            List<App> apps = new ArrayList<>();
             for (ResolveInfo ri : infos) {
                 if (ri.activityInfo == null || ri.activityInfo.packageName.equals(app.getPackageName())) continue;
+                if (!seen.add(ri.activityInfo.packageName)) continue;
                 ApplicationInfo ai = ri.activityInfo.applicationInfo;
                 boolean game = ai != null && (ai.category == ApplicationInfo.CATEGORY_GAME
                         || (ai.flags & ApplicationInfo.FLAG_IS_GAME) != 0);
@@ -139,7 +158,7 @@ final class AppLibrary {
         }
 
         boolean hasGames() {
-            for (App a : all) if (a.game) return true;
+            for (App a : all) if (BuildConfig.QUEST ? a.vr : a.game) return true;
             return false;
         }
 
@@ -171,7 +190,10 @@ final class AppLibrary {
         private void refilter() {
             List<App> next = new ArrayList<>();
             for (App a : all) {
-                if (gamesOnly && !a.game && !a.pkg.equals(selected)) continue;
+                if (BuildConfig.QUEST) {
+                    // Quest: the two tabs are VR games and flat apps (strictly separate)
+                    if (gamesOnly != a.vr) continue;
+                } else if (gamesOnly && !a.game && !a.pkg.equals(selected)) continue;
                 if (!query.isEmpty() && !a.label.toLowerCase(Locale.ROOT).contains(query)
                         && !a.pkg.toLowerCase(Locale.ROOT).contains(query)) continue;
                 next.add(a);

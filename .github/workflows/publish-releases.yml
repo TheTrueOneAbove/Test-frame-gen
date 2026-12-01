@@ -1,4 +1,5 @@
-# Publishes every APK in release/ as a GitHub release (v1.0.0, v1.1.0, ...).
+# Publishes every APK in release/ as a GitHub release: FrameGen as v1.0.0, v1.1.0, ...
+# and FrameGen VR (Meta Quest) as vr-v1.0.0, ...
 # Run it from the Actions tab: "Publish releases" -> "Run workflow".
 # Versions that already have a release (same tag or same APK attached) are skipped,
 # so it is safe to run again after adding a new version.
@@ -30,28 +31,34 @@ jobs:
             [1.2.0]=421ddb903c78afe2bb7153bb30c200cb8ca70516
             [1.3.0]=6da10a7ad3683f3163b9c688849d95c838b34806
             [1.4.0]=baaff3bf2f4d4328e4c4f5fe1fa71f685ea8cfbb
+            [1.5.0]=3e2e6ee93f6bffcd31637c717c52edd40f6b59fd
           )
           existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | .tag_name, .assets[].name')
-          versions=$(ls release/FrameGen-v*.apk | sed -E 's/.*FrameGen-v(.*)\.apk/\1/' | sort -V)
-          latest=$(echo "$versions" | tail -1)
-          for v in $versions; do
-            apk="release/FrameGen-v$v.apk"
-            if grep -qxF "v$v" <<<"$existing" || grep -qxF "FrameGen-v$v.apk" <<<"$existing"; then
-              echo "v$v is already published, skipping"
+          latest=$(ls release/FrameGen-v*.apk | sed -E 's/.*FrameGen-v(.*)\.apk/\1/' | sort -V | tail -1)
+          # FrameGen (phones): tags v1.0.0 ...; FrameGen VR (Meta Quest): tags vr-v1.0.0 ...
+          for apk in $(ls release/FrameGen-v*.apk release/FrameGenVR-v*.apk 2>/dev/null | sort -V); do
+            file=$(basename "$apk")
+            case "$file" in
+              FrameGenVR-v*) app="FrameGen VR"; v=${file#FrameGenVR-v}; v=${v%.apk}; tag="vr-v$v"; key="New in FrameGen VR $v" ;;
+              *)             app="FrameGen";    v=${file#FrameGen-v};   v=${v%.apk}; tag="v$v";    key="New in $v" ;;
+            esac
+            if grep -qxF "$tag" <<<"$existing" || grep -qxF "$file" <<<"$existing"; then
+              echo "$tag is already published, skipping"
               continue
             fi
-            # release notes: the "New in <version>" section of the README
-            notes=$(awk -v ver="$v" '
-              index($0, "**New in " ver "**") == 1 { on = 1; next }
+            # release notes: the matching "New in ..." section of the README
+            notes=$(awk -v key="$key" '
+              index($0, "**" key "**") == 1 { on = 1; next }
               on && (/^\*\*New in / || /^> \*\*Testing/ || /^\| / || /^## /) { exit }
               on { print }' README.md)
-            [ -n "$notes" ] || notes="FrameGen $v - first release: frame generation for Android games (LSFG from your own Lossless.dll, or the built-in generator)."
+            [ -n "$notes" ] || notes="$app $v - first release: frame generation for Android games (LSFG from your own Lossless.dll, or the built-in generator)."
             notes="$notes
 
-          Install: download FrameGen-v$v.apk on your phone and open it. All versions are signed with the same key, so they install over each other."
+          Install: download $file and open it (on Quest: install it with adb or SideQuest). All versions of $app are signed with the same key, so they install over each other."
             latest_flag="--latest=false"
-            [ "$v" = "$latest" ] && latest_flag="--latest"
-            gh release create "v$v" "$apk" --title "FrameGen $v" --notes "$notes" \
-              --target "${COMMIT[$v]:-$GITHUB_SHA}" "$latest_flag"
-            echo "published v$v"
+            [ "$app" = "FrameGen" ] && [ "$v" = "$latest" ] && latest_flag="--latest"
+            target="$GITHUB_SHA"
+            [ "$app" = "FrameGen" ] && target="${COMMIT[$v]:-$GITHUB_SHA}"
+            gh release create "$tag" "$apk" --title "$app $v" --notes "$notes" --target "$target" "$latest_flag"
+            echo "published $tag"
           done

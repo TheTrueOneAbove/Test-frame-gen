@@ -12,19 +12,24 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 
 ## ⬇ Download
 
-**[Download FrameGen-v1.5.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.0.apk)**
-(13.6 MB, sha256 `4daf48f86ea2e696cdffb6634db912d66e2980b3fb8625e3fa5198eef3040ea3`)
+**Phones: [Download FrameGen-v1.5.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.1.apk)**
+(13.7 MB, sha256 `64f1ce276e5617fabd90eec90ecd08d477e2248b421cbd71c2934ebbdb954fd1`)
+
+**Meta Quest 3 / 3S: [Download FrameGenVR-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.0.0.apk)**
+(13.7 MB, sha256 `8e44da7a2db93f5d8e1ca7799b7230a8b9d4c1b8b63363942b62e8addbef71aa`) - see [FrameGen VR](#framegen-vr-meta-quest-3--3s) below.
 
 Open the link on your phone and install the file. If Android asks, allow
-installs from your browser or file manager. The same file is in this repo at
-[`release/FrameGen-v1.5.0.apk`](release/FrameGen-v1.5.0.apk). It is signed
-with the same key as earlier versions, so it installs over them.
+installs from your browser or file manager. The same files are in this repo
+under [`release/`](release/). Every FrameGen version is signed with the same
+key, so it installs over the previous one. FrameGen VR is a separate app
+(`io.github.thetrueoneabove.framegen.vr`) and can be installed next to it.
 
 **All versions** (every one is also in [`release/`](release/) and on the
 [Releases](https://github.com/TheTrueOneAbove/Test-frame-gen/releases) page once published):
 
 | Version | APK | Highlights |
 |---|---|---|
+| 1.5.1 | [FrameGen-v1.5.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.1.apk) | fix: glass could keep redrawing after moving |
 | 1.5.0 | [FrameGen-v1.5.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.0.apk) | CPU / CPU + GPU frame generation, protect game FPS |
 | 1.4.0 | [FrameGen-v1.4.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.4.0.apk) | glass fixes, background colour |
 | 1.3.0 | [FrameGen-v1.3.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.3.0.apk) | liquid glass, redesign, AI assistant |
@@ -32,8 +37,16 @@ with the same key as earlier versions, so it installs over them.
 | 1.1.0 | [FrameGen-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.1.0.apk) | DXBC Lossless.dll support, launcher UI |
 | 1.0.0 | [FrameGen-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.0.0.apk) | first release |
 
+FrameGen VR: [FrameGenVR-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.0.0.apk) (first release).
+
 To publish them all as GitHub releases, open **Actions → Publish releases → Run
-workflow**. Versions that already have a release are skipped.
+workflow**. Versions that already have a release are skipped. FrameGen VR gets
+its own releases (tags `vr-v1.0.0`, ...).
+
+**New in 1.5.1**
+* Fix: a liquid glass panel that moved (scrolling, animations) could, in rare
+  cases, keep the screen redrawing every frame. Each movement now causes
+  exactly one refresh.
 
 **New in 1.5.0**
 * **Choose where frame generation runs** (**Tuning → Processor**):
@@ -155,6 +168,74 @@ workflow**. Versions that already have a release are skipped.
 <img src="docs/screenshots/processor.png" width="360" alt="Tuning: processor choice and Protect game FPS">
 
 <sub>UI previews rendered with Android's hardware renderer (Robolectric) using sample apps and a sample conversation.</sub>
+
+## FrameGen VR (Meta Quest 3 / 3S)
+
+A separate app for the headset, built from the same code, running as a 2D panel
+in Horizon OS (Android 14 based). It does two different things, because VR
+games and flat games need different fixes.
+
+**What Quest allows, and what it doesn't.** No app can insert generated frames
+into an immersive VR game on Quest. The VR compositor belongs to the system,
+other apps can't capture or draw over a VR app's eye images, and Meta's own
+Application Space Warp only works in games built for it. Interpolating VR frames
+would also add a frame of latency, which causes motion sickness. When a VR game
+drops frames, Quest already re-projects your head movement (time warp). So
+FrameGen VR fixes the *cause* of drops in VR games, and generates frames where
+that is possible: flat games.
+
+**New in FrameGen VR 1.0.0**
+* **VR Boost** for immersive VR games (**VR games** tab, **VR Boost** page):
+  per-game render settings, applied when the game starts.
+  * Render resolution (% of the 1680 x 1760 per-eye default): the biggest win
+    against frame drops.
+  * Fixed foveated rendering level (off to highest) and dynamic foveation (the
+    level becomes a maximum used only under load).
+  * Refresh rate (72 / 90 / 120 Hz) and CPU / GPU levels (0-5).
+  * Presets: Stop frame drops (recommended), Battery saver, Balanced, Smooth
+    120 Hz, Sharp, Game default.
+  * **Boost & launch** stops the game, clears every override, sets the game's
+    values and starts it. **Reset headset** clears all overrides, and **Check
+    live values** shows what the headset currently uses.
+* **Frame generation for flat (2D) Android games** (**Flat apps** tab): the
+  game runs on a private display inside FrameGen VR's panel with LSFG or the
+  built-in generator, on the GPU, CPU + GPU or CPU. This is the phone app's
+  Shizuku mode, with a Meta Quest preset (full panel resolution, LSFG
+  performance, flow 50 %, 2x).
+* The assistant knows the Quest rules and can set VR Boost profiles.
+
+**How VR Boost works.** It sets the headset's documented `debug.oculus.*`
+system properties (`textureWidth`/`textureHeight`, `foveation.level`,
+`foveation.dynamic`, `refreshRate`, `cpuLevel`, `gpuLevel`). Only the shell
+user may set them, so FrameGen VR does it through Shizuku. Its helper accepts
+only these keys and plain numbers. Games read the values when they start. They
+stay active for **every** VR game until you tap Reset headset or reboot, and an
+empty value means "the game's own setting". Some games choose their own
+resolution and ignore the override. CPU / GPU levels 4-5 run the headset warmer
+and drain the battery faster.
+
+**Install and set up**
+1. Turn on Developer mode for the headset in the Meta Horizon phone app, then
+   restart the headset.
+2. Install `FrameGenVR-v1.0.0.apk` and the Shizuku app with
+   `adb install <file>.apk` (or SideQuest). Both appear under *Unknown sources*
+   in the app library.
+3. Start Shizuku: connect the headset to a computer, allow USB debugging, and
+   run the command Shizuku shows under "Start via connected computer". Repeat
+   after every reboot.
+4. Open FrameGen VR, go to **Setup** and tap **Grant**.
+
+> **Testing status (FrameGen VR):** it builds, passes lint and 37 unit /
+> screenshot tests. The tests cover the exact property values each profile
+> writes, the reset-then-apply order, the helper's allowlist, and the panel UI
+> at 1280 x 800 dp. It has **not been run on a Quest yet**. Two things only a
+> headset can confirm: that Horizon OS lets Shizuku create the private display
+> for flat games, and how much each VR Boost setting helps a given game.
+> Please report what you see.
+
+| VR games tab | VR Boost | VR Boost settings |
+|---|---|---|
+| ![VR library](docs/screenshots/vr-library.png) | ![VR Boost](docs/screenshots/vr-boost.png) | ![VR Boost settings](docs/screenshots/vr-boost-settings.png) |
 
 ## Two ways to run it
 
@@ -306,9 +387,12 @@ tools/                    shader compiler script, host tests (interpolator + LSF
 ## Building
 Requirements: JDK 17+, Android SDK platform 37, NDK 28.2.13676358, CMake 3.22.1.
 ```sh
-./gradlew assembleRelease
-# APK: app/build/outputs/apk/release/app-release.apk
+./gradlew assemblePhoneRelease   # FrameGen:    app/build/outputs/apk/phone/release/app-phone-release.apk
+./gradlew assembleQuestRelease   # FrameGen VR: app/build/outputs/apk/quest/release/app-quest-release.apk
 ```
+Both apps come from the same code: `phone` and `quest` product flavors.
+Quest-only behaviour is switched on by `BuildConfig.QUEST`, and Quest-only
+resources live in `app/src/quest/`.
 The release build is signed with the local debug key, so an APK you build
 yourself is not signature-compatible with the one in `release/`. Uninstall
 before switching between them, or set your own signing config.
@@ -358,8 +442,9 @@ VK_ICD_FILENAMES=/path/to/lvp_icd.json /tmp/fg-host/interp_test
 VK_ICD_FILENAMES=/path/to/lvp_icd.json /tmp/fg-host/lsfg_test /path/to/Lossless.dll
 ```
 
-**UI preview:** `./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest*'`
-renders every page in portrait and landscape to `app/build/screens/`.
+**Tests and UI previews:** `./gradlew :app:testPhoneDebugUnitTest
+:app:testQuestDebugUnitTest` runs the unit tests of both apps and renders their
+pages (phone portrait/landscape, Quest panel) to `app/build/screens/`.
 
 ## Platform limits
 * Android does not let one app hook another app's Vulkan swapchain, so frames
@@ -368,6 +453,9 @@ renders every page in portrait and landscape to `app/build/screens/`.
 * Content the game marks as secure (DRM video, some banking-style screens)
   is captured as black by Android.
 * Some games refuse to run on a secondary display. Use screen capture mode for those.
+* Meta Quest: frames can't be added to immersive VR games by any app (see
+  [FrameGen VR](#framegen-vr-meta-quest-3--3s)); FrameGen VR tunes them with VR
+  Boost and generates frames for flat games.
 * Screen capture and an accessibility overlay are not allowed on Google Play.
   FrameGen is meant to be sideloaded.
 
@@ -384,6 +472,9 @@ renders every page in portrait and landscape to `app/build/screens/`.
   project's design builds on (Android patches for lsfg-vk, and the
   accessibility-overlay approach).
 * **Shizuku** by RikkaApps.
+* **VRTune** by JakkaLakka (MIT): FrameGen VR's VR Boost follows the same
+  apply order (stop the game, clear, set, launch) and value conventions for
+  Meta's documented Quest system properties. No code was copied.
 * The virtual-display flags and input injection follow the approach used by
   **scrcpy** (Genymobile).
 

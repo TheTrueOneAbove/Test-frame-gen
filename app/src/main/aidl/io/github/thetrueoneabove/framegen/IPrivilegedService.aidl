@@ -31,4 +31,17 @@ interface IPrivilegedService {
 
     /** uid the service runs as (2000 = shell, 0 = root). */
     int uid() = 8;
+
+    /**
+     * Sets Meta Quest tuning properties (VR Boost). Only the debug.oculus.* keys listed in
+     * VrProfile.KEYS are accepted; values must be small numbers or empty (= game default).
+     * Returns null on success, else an error message.
+     */
+    String setTuningProps(in String[] keys, in String[] values) = 9;
+
+    /** Reads tuning properties: one "key=value" line per key (allowed keys only). */
+    String getTuningProps(in String[] keys) = 10;
+
+    /** Stops an app (am force-stop) so it re-reads the tuning properties on its next start. */
+    String forceStop(String packageName) = 11;
 }

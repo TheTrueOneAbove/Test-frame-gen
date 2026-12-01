@@ -59,6 +59,8 @@ public class ScreenshotTest {
     /** Robolectric fires vsync instantly: run with animations off (the reduce-motion path). */
     @org.junit.Before
     public void disableAnimations() throws Exception {
+        // the phone UI; FrameGen VR has its own screenshots (src/testQuest)
+        org.junit.Assume.assumeFalse(BuildConfig.QUEST);
         android.animation.ValueAnimator.class.getMethod("setDurationScale", float.class).invoke(null, 0f);
     }
 

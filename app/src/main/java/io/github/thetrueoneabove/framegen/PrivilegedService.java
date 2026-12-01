@@ -263,6 +263,46 @@ public class PrivilegedService extends IPrivilegedService.Stub {
         inject(up, displayId);
     }
 
+    private static final java.util.regex.Pattern PACKAGE =
+            java.util.regex.Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+");
+
+    @Override
+    public String setTuningProps(String[] keys, String[] values) {
+        if (keys == null || values == null || keys.length != values.length) return "Invalid request";
+        // validate everything first: nothing is changed unless every entry is allowed
+        for (int i = 0; i < keys.length; i++) {
+            if (!VrProfile.allowedKey(keys[i])) return "Not an allowed property: " + keys[i];
+            if (!VrProfile.allowedValue(values[i])) return "Not an allowed value for " + keys[i];
+        }
+        for (int i = 0; i < keys.length; i++) {
+            // no shell: arguments go straight to setprop; "" restores the game's own setting
+            String out = exec(new String[] {"setprop", keys[i], values[i]});
+            if (out == null) return "Unable to run setprop";
+            if (!out.trim().isEmpty()) return "setprop " + keys[i] + ": " + out.trim();
+        }
+        return null;
+    }
+
+    @Override
+    public String getTuningProps(String[] keys) {
+        StringBuilder sb = new StringBuilder();
+        if (keys == null) return "";
+        for (String k : keys) {
+            if (!VrProfile.allowedKey(k)) continue;
+            String out = exec(new String[] {"getprop", k});
+            sb.append(k).append('=').append(out == null ? "" : out.trim()).append('\n');
+        }
+        return sb.toString();
+    }
+
+    @Override
+    public String forceStop(String packageName) {
+        if (packageName == null || !PACKAGE.matcher(packageName).matches()) return "Invalid package name";
+        String out = exec(new String[] {"am", "force-stop", packageName});
+        if (out == null) return "Unable to run am force-stop";
+        return out.contains("Exception") || out.contains("Error") ? out.trim() : null;
+    }
+
     /** Runs a command, returning combined stdout/stderr or null if it could not start. */
     private static String exec(String[] cmd) {
         try {

@@ -34,15 +34,20 @@ final class AiTools implements AiClient.Tools {
         boolean lsfgImported();
 
         float displayRefreshRate();
+
+        /** VR Boost profiles (FrameGen VR); unused on phones. */
+        VrBoost vrBoost();
     }
 
     static final String[] PRESET_IDS = {"snapdragon_8_elite", "balanced", "max_smoothness", "best_quality",
-        "battery_saver", "gpu_heavy_games"};
+        "battery_saver", "gpu_heavy_games", "meta_quest"};
     private static final String[] PROCESSORS = {"gpu", "cpu_gpu", "cpu"};
     private static final String[] GENERATORS = {"auto", "lsfg", "builtin"};
     private static final String[] QUALITIES = {"fast", "balanced", "quality"};
     private static final String[] ORIENTATIONS = {"landscape", "portrait", "current"};
-    private static final String[] PAGES = {"library", "tuning", "lsfg", "setup", "about"};
+    private static final String[] PAGES = BuildConfig.QUEST
+            ? new String[] {"library", "vr_boost", "tuning", "lsfg", "setup", "about"}
+            : new String[] {"library", "tuning", "lsfg", "setup", "about"};
 
     private final Host host;
 
@@ -54,6 +59,30 @@ final class AiTools implements AiClient.Tools {
     }
 
     static String systemPrompt() {
+        return BuildConfig.QUEST ? questPrompt() + basePrompt() : basePrompt();
+    }
+
+    /** What is different in FrameGen VR (Meta Quest 3 / 3S). */
+    private static String questPrompt() {
+        return "This is FrameGen VR, running on a Meta Quest 3 or 3S headset (Horizon OS) as a 2D panel app.\n"
+                + "- Immersive VR games cannot get frame generation: Quest lets no app insert frames into another "
+                + "VR app, Meta's Space Warp only works in games built for it, and interpolation would add "
+                + "latency that causes motion sickness. Say so plainly if asked.\n"
+                + "- For VR games FrameGen VR offers VR Boost: per-game overrides of the headset's render "
+                + "settings, applied by restarting the game: refresh rate (72/90/120 Hz), render resolution in % "
+                + "of 1680x1760 per eye (lower = the biggest fix for frame drops), fixed foveated rendering level "
+                + "0-4 (higher = cheaper edges), dynamic foveation (the level becomes a maximum used only under "
+                + "load) and CPU/GPU levels 0-5 (higher = faster, warmer, more battery). Overrides stay active for "
+                + "all VR games until 'Reset headset' or a reboot. Use set_vr_boost to change the selected VR "
+                + "game's profile; the user starts it with 'Boost & launch'. Good starting point for drops: "
+                + "the stop_frame_drops preset, then lower resolution further (e.g. 75-80%).\n"
+                + "- Flat (2D) Android games run on a private virtual display inside FrameGen VR's panel and DO "
+                + "get frame generation (LSFG or built-in, GPU/CPU processors) exactly like the phone app. Only "
+                + "Shizuku mode exists on Quest. Started over USB from a computer, Shizuku must be started again "
+                + "after every reboot.\n\n";
+    }
+
+    private static String basePrompt() {
         return "You are the assistant inside FrameGen, an Android app that adds frame generation to games. "
                 + "You help the user get smooth, stable frame rates: explain settings, diagnose low FPS, check "
                 + "what still needs setting up, and change FrameGen's settings for them.\n\n"
@@ -141,6 +170,25 @@ final class AiTools implements AiClient.Tools {
             a.put(spec("select_app", "Selects the game FrameGen will launch.",
                     obj().put("package", new JSONObject().put("type", "string").put("description", "Package name."))
                             .put("__required", new JSONArray().put("package"))));
+            if (BuildConfig.QUEST) {
+                JSONObject vr = obj()
+                        .put("preset", enumProp("Start from this preset (other fields then override it).",
+                                VrProfile.PRESET_IDS))
+                        .put("refresh_hz", new JSONObject().put("type", "integer")
+                                .put("description", "0 = game default, or 72, 90, 120."))
+                        .put("resolution_percent", new JSONObject().put("type", "integer")
+                                .put("description", "0 = game default, or 50-150 (% of 1680x1760 per eye)."))
+                        .put("foveation_level", new JSONObject().put("type", "integer")
+                                .put("description", "-1 = game default, or 0 (off) to 4 (highest)."))
+                        .put("dynamic_foveation", new JSONObject().put("type", "integer")
+                                .put("description", "-1 = game default, 1 = on, 0 = off."))
+                        .put("cpu_level", new JSONObject().put("type", "integer")
+                                .put("description", "-1 = game default, or 0-5."))
+                        .put("gpu_level", new JSONObject().put("type", "integer")
+                                .put("description", "-1 = game default, or 0-5."));
+                a.put(spec("set_vr_boost", "Changes the VR Boost profile of the selected VR game (takes effect "
+                        + "the next time the user taps Boost & launch). Only include fields to change.", vr));
+            }
             a.put(spec("open_page", "Shows a page of the FrameGen app to the user.",
                     obj().put("page", enumProp("Page to open.", PAGES))
                             .put("__required", new JSONArray().put("page"))));
@@ -189,6 +237,7 @@ final class AiTools implements AiClient.Tools {
                 case "list_apps": return listApps(input);
                 case "select_app": return selectApp(input);
                 case "open_page": return openPage(input);
+                case "set_vr_boost": return BuildConfig.QUEST ? setVrBoost(input) : fail("not available");
                 default: return fail("unknown tool " + name);
             }
         } catch (JSONException e) {
@@ -242,6 +291,15 @@ final class AiTools implements AiClient.Tools {
                 .put("lsfg_imported", host.lsfgImported())
                 .put("running", MainActivity.sessionRunning())
                 .put("setup", host.setupStatus());
+        if (BuildConfig.QUEST) {
+            o.put("headset", Build.MODEL);
+            if (p.targetVr() && host.vrBoost() != null) {
+                VrProfile vp = host.vrBoost().profile(p.targetPackage());
+                o.put("selected_app_type", "vr_game").put("vr_boost", vp.toJson().put("summary", vp.summary()));
+            } else if (!p.targetPackage().isEmpty()) {
+                o.put("selected_app_type", "flat_app");
+            }
+        }
         String report = Hud.lastReport;
         if (report != null) {
             long ageS = (System.currentTimeMillis() - Hud.lastReportAt) / 1000;
@@ -382,7 +440,9 @@ final class AiTools implements AiClient.Tools {
                     && !a.pkg.toLowerCase(Locale.ROOT).contains(q)) continue;
             total++;
             if (out.length() < 80) {
-                out.put(new JSONObject().put("label", a.label).put("package", a.pkg).put("game", a.game));
+                JSONObject e = new JSONObject().put("label", a.label).put("package", a.pkg).put("game", a.game);
+                if (BuildConfig.QUEST) e.put("vr", a.vr);
+                out.put(e);
             }
         }
         return ok(new JSONObject().put("apps", out).put("total", total), null);
@@ -399,6 +459,55 @@ final class AiTools implements AiClient.Tools {
             }
         }
         return fail("no launchable app with package '" + pkg + "' - use list_apps to find it");
+    }
+
+    private AiClient.ToolOutcome setVrBoost(JSONObject in) throws JSONException {
+        Prefs p = host.prefs();
+        if (!p.targetVr()) return fail("no VR game is selected - select one with select_app first (vr: true)");
+        VrBoost vb = host.vrBoost();
+        VrProfile prof = vb.profile(p.targetPackage());
+        if (in.has("preset")) {
+            int idx = indexOf(VrProfile.PRESET_IDS, in.get("preset"));
+            if (idx < 0) return fail("unknown preset, use one of " + String.join(", ", VrProfile.PRESET_IDS));
+            prof = VrProfile.preset(idx);
+        }
+        JSONArray rejected = new JSONArray();
+        if (in.has("refresh_hz")) {
+            int v = in.optInt("refresh_hz", -1);
+            if (v == 0 || v == 72 || v == 90 || v == 120) prof.refreshHz = v;
+            else rejected.put("refresh_hz must be 0, 72, 90 or 120");
+        }
+        if (in.has("resolution_percent")) {
+            int v = in.optInt("resolution_percent", -1);
+            if (v == 0 || (v >= 50 && v <= 150)) prof.resolutionPct = v;
+            else rejected.put("resolution_percent must be 0 or 50-150");
+        }
+        if (in.has("foveation_level")) {
+            int v = in.optInt("foveation_level", -2);
+            if (v >= -1 && v <= 4) prof.foveation = v;
+            else rejected.put("foveation_level must be -1 to 4");
+        }
+        if (in.has("dynamic_foveation")) {
+            int v = in.optInt("dynamic_foveation", -2);
+            if (v >= -1 && v <= 1) prof.dynamicFoveation = v;
+            else rejected.put("dynamic_foveation must be -1, 0 or 1");
+        }
+        if (in.has("cpu_level")) {
+            int v = in.optInt("cpu_level", -2);
+            if (v >= -1 && v <= 5) prof.cpuLevel = v;
+            else rejected.put("cpu_level must be -1 to 5");
+        }
+        if (in.has("gpu_level")) {
+            int v = in.optInt("gpu_level", -2);
+            if (v >= -1 && v <= 5) prof.gpuLevel = v;
+            else rejected.put("gpu_level must be -1 to 5");
+        }
+        prof.sanitize();
+        vb.save(p.targetPackage(), prof);
+        host.settingsChanged();
+        JSONObject res = new JSONObject().put("ok", rejected.length() == 0).put("profile", prof.summary());
+        if (rejected.length() > 0) res.put("rejected", rejected);
+        return new AiClient.ToolOutcome(res.toString(), "VR Boost for " + p.targetLabel() + ": " + prof.summary(), false);
     }
 
     private AiClient.ToolOutcome openPage(JSONObject in) throws JSONException {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- VR Boost page (FrameGen VR only; declared here so shared code can refer to it) -->
+    <item name="nav_vrboost" type="id" />
+    <!-- launch panel labels (only in the landscape layout) -->
+    <item name="label_mode" type="id" />
+    <item name="label_multiplier" type="id" />
+</resources>

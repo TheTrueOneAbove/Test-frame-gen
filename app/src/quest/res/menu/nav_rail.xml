@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/nav_library" android:icon="@drawable/ic_nav_library" android:title="Library" />
+    <item android:id="@id/nav_vrboost" android:icon="@drawable/ic_nav_vrboost" android:title="VR Boost" />
+    <item android:id="@+id/nav_generator" android:icon="@drawable/ic_nav_tune" android:title="Tuning" />
+    <item android:id="@+id/nav_lsfg" android:icon="@drawable/ic_nav_lsfg" android:title="LSFG" />
+    <item android:id="@+id/nav_setup" android:icon="@drawable/ic_nav_setup" android:title="Setup" />
+    <item android:id="@+id/nav_about" android:icon="@drawable/ic_nav_about" android:title="About" />
+</menu>
