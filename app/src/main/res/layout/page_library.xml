@@ -66,12 +66,14 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <androidx.recyclerview.widget.RecyclerView
+        <io.github.thetrueoneabove.framegen.TopFadeRecyclerView
             android:id="@+id/app_grid"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
+            android:fadingEdgeLength="24dp"
             android:paddingBottom="8dp"
+            android:requiresFadingEdge="vertical"
             android:scrollbars="none" />
 
         <TextView

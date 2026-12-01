@@ -12,11 +12,11 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 
 ## ⬇ Download
 
-**Phones: [Download FrameGen-v1.6.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.6.0.apk)**
-(13.7 MB, sha256 `82297b18dad57400a5642f70eda995b727bd0e9b175583a605f3fec24d601e4e`)
+**Phones: [Download FrameGen-v1.6.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.6.1.apk)**
+(13.7 MB, sha256 `1f0a99d7fb3113f47656c693c36a586aa9bf0b889d1b0515c87d1896f50a37bc`)
 
-**Meta Quest 3 / 3S: [Download FrameGenVR-v1.2.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.2.0.apk)**
-(13.7 MB, sha256 `0832c71b02914dc156a1749bef6f94a7be3f6822b9fb4cb35615cf50a359c33b`) - see [FrameGen VR](#framegen-vr-meta-quest-3--3s) below.
+**Meta Quest 3 / 3S: [Download FrameGenVR-v1.2.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.2.1.apk)**
+(13.7 MB, sha256 `404859c51332ea5696464e94dba78de02ab448c61eae13c4b47f1c27eba9edbf`) - see [FrameGen VR](#framegen-vr-meta-quest-3--3s) below.
 
 Open the link on your phone and install the file. If Android asks, allow
 installs from your browser or file manager. The same files are in this repo
@@ -29,6 +29,7 @@ key, so it installs over the previous one. FrameGen VR is a separate app
 
 | Version | APK | Highlights |
 |---|---|---|
+| 1.6.1 | [FrameGen-v1.6.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.6.1.apk) | redesigned menu: glass dock, animations, fixes |
 | 1.6.0 | [FrameGen-v1.6.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.6.0.apk) | AMD FSR 1 upscaling, Samsung DeX, S25 + cooler DeX preset |
 | 1.5.1 | [FrameGen-v1.5.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.1.apk) | fix: glass could keep redrawing after moving |
 | 1.5.0 | [FrameGen-v1.5.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.0.apk) | CPU / CPU + GPU frame generation, protect game FPS |
@@ -38,13 +39,50 @@ key, so it installs over the previous one. FrameGen VR is a separate app
 | 1.1.0 | [FrameGen-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.1.0.apk) | DXBC Lossless.dll support, launcher UI |
 | 1.0.0 | [FrameGen-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.0.0.apk) | first release |
 
-FrameGen VR: [FrameGenVR-v1.2.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.2.0.apk) (FSR 1 upscaling),
+FrameGen VR: [FrameGenVR-v1.2.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.2.1.apk) (new controls and animations),
+[FrameGenVR-v1.2.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.2.0.apk) (FSR 1 upscaling),
 [FrameGenVR-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.1.0.apk) (VR-friendly menu),
 [FrameGenVR-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.0.0.apk) (first release).
 
 To publish them all as GitHub releases, open **Actions → Publish releases → Run
 workflow**. Versions that already have a release are skipped. FrameGen VR gets
 its own releases (tags `vr-v1.0.0`, ...).
+
+**New in 1.6.1**
+* **A redesigned menu.**
+  * Portrait: the page now uses the full width, with a floating glass dock at
+    the bottom. The dock holds a launch bar (your game, how it will run, and
+    Launch) and the navigation. Tap the game in the launch bar to slide out the
+    mode and multiplier.
+  * Pages scroll underneath the dock, so the glass shows the content passing
+    behind it. Content fades out under the header instead of being cut off.
+  * The assistant button moved into the header.
+* **New glass controls**:
+  * Every choice (mode, multiplier, generator, processor, theme...) is a glass
+    pill with a lit thumb that springs to your pick. You can also drag it
+    across, with a light haptic tick for each option.
+  * The navigation highlight springs from tab to tab, and the tapped icon pops.
+  * Buttons on the settings pages are glass, like the Launch button.
+* **Smooth animations everywhere**:
+  * Pages slide in from the direction of their tab, and their sections float
+    in one after another.
+  * The launch dock expands and collapses smoothly.
+  * The library fills in tile by tile.
+  * The chosen game and the chosen preset pop.
+  * The status chip cross-fades when it changes.
+  * The assistant grows out of the button that opened it.
+* **Lighter on the battery**:
+  * The animated background now redraws 30 times a second. Its colour fields
+    move about a pixel per frame, so it looks the same, but on a 120 Hz screen
+    the glass is re-rendered a quarter as often.
+  * In battery saver it holds still.
+* **Fixes**:
+  * If the game window changed size and the capture surface couldn't be
+    re-created, screen capture stopped silently. It now ends the session with
+    a message.
+  * A late Pause / Stop tap from the notification could start an idle service
+    that showed a stale "Frame generation active" notification.
+  * Snackbars no longer cover the navigation.
 
 **New in 1.6.0**
 * **AMD FSR 1 upscaling** (**Tuning → Upscaling**): when the game is captured
@@ -187,7 +225,7 @@ its own releases (tags `vr-v1.0.0`, ...).
 > * The assistant's Anthropic and OpenAI-compatible protocols, tool loop,
 >   retries and error handling are tested against a local mock server. It has
 >   not been tried against the live services.
-> * 1.2.0 has been used on a Galaxy S25. 1.3.0 to 1.6.0 have not been run on
+> * 1.2.0 has been used on a Galaxy S25. 1.3.0 to 1.6.1 have not been run on
 >   a physical device yet. The CPU generator is tested on synthetic motion
 >   (recovered vectors, quality vs. ground truth, timing); the glass fixes and
 >   the low-priority GPU queue are covered by tests too. Please report what you see.
@@ -199,6 +237,8 @@ its own releases (tags `vr-v1.0.0`, ...).
 
 | Liquid glass (landscape) | Assistant (portrait) | AMOLED |
 |---|---|---|
+![Portrait: library with the floating glass dock, and the dock expanded](docs/screenshots/portrait-dock.png)
+
 | ![Library, landscape](docs/screenshots/library-landscape.png) | ![Assistant, portrait](docs/screenshots/assistant-portrait.png) | ![Tuning, AMOLED](docs/screenshots/tuning-amoled.png) |
 
 ![Assistant over the library, landscape: the glass sheet refracts the page behind it](docs/screenshots/assistant-landscape.png)
@@ -223,6 +263,11 @@ would also add a frame of latency, which causes motion sickness. When a VR game
 drops frames, Quest already re-projects your head movement (time warp). So
 FrameGen VR fixes the *cause* of drops in VR games, and generates frames where
 that is possible: flat games.
+
+**New in FrameGen VR 1.2.1**
+* The new glass choice controls and animations of FrameGen 1.6.1 (springing
+  selection, sliding pages, the assistant growing out of its button), the
+  lighter background animation, and the screen-capture fixes.
 
 **New in FrameGen VR 1.2.0**
 * **AMD FSR 1 upscaling** for flat games (**Tuning → Upscaling**), the same
@@ -275,7 +320,7 @@ and drain the battery faster.
 **Install and set up**
 1. Turn on Developer mode for the headset in the Meta Horizon phone app, then
    restart the headset.
-2. Install `FrameGenVR-v1.2.0.apk` and the Shizuku app with
+2. Install `FrameGenVR-v1.2.1.apk` and the Shizuku app with
    `adb install <file>.apk` (or SideQuest). Both appear under *Unknown sources*
    in the app library.
 3. Start Shizuku: connect the headset to a computer, allow USB debugging, and

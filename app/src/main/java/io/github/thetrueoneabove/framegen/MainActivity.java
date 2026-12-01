@@ -40,9 +40,8 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.navigationrail.NavigationRailView;
+import com.google.android.material.navigation.NavigationBarView;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.snackbar.Snackbar;
 
@@ -75,7 +74,14 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private GlassHost host;
     private View root;
     private FrameLayout pageContainer;
-    private NavigationRailView rail;
+    /** landscape on Quest: Material rail; everywhere else the glass navigation */
+    private NavigationBarView rail;
+    private GlassNavBar glassNav;
+    /** portrait: the floating dock (launch bar + navigation) over the page */
+    private View dock;
+    private int pageBottom;
+    private View launchOptions;
+    private boolean launchExpanded;
     private final Map<Integer, View> pages = new HashMap<>();
     private int currentPage = R.id.nav_library;
     private Glass.LiquidBackground background;
@@ -84,6 +90,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     // header
     private TextView headerStatus;
+    private String shownStatus;
 
     // launch panel
     private ImageView selIcon;
@@ -92,15 +99,15 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private MaterialButton launchButton;
     private Boolean launchShowsStop;
     private TextView launchHint;
-    private MaterialButtonToggleGroup modeGroup;
-    private MaterialButtonToggleGroup multiplierGroup;
+    private GlassSegmented modeGroup;
+    private GlassSegmented multiplierGroup;
 
     // library
     private List<AppLibrary.App> apps;
     private AppLibrary.Adapter adapter;
     private TextView libraryCount;
     private TextView libraryEmpty;
-    private MaterialButtonToggleGroup filterGroup;
+    private GlassSegmented filterGroup;
 
     // LSFG page
     private UiKit.Row lsfgRow;
@@ -163,12 +170,33 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
         setupHeader();
         pageContainer = findViewById(R.id.page_container);
-        rail = findViewById(R.id.nav_rail);
-        rail.setOnItemSelectedListener(item -> {
-            showPage(item.getItemId(), true);
-            return true;
-        });
-        rail.setOnItemReselectedListener(item -> scrollPageToTop(item.getItemId()));
+        View nav = findViewById(R.id.nav_rail);
+        if (nav instanceof GlassNavBar) {
+            glassNav = (GlassNavBar) nav;
+            glassNav.setListener((id, again) -> {
+                if (again) scrollPageToTop(id);
+                else showPage(id, true);
+            });
+        } else {
+            rail = (NavigationBarView) nav;
+            rail.setOnItemSelectedListener(item -> {
+                showPage(item.getItemId(), true);
+                return true;
+            });
+            rail.setOnItemReselectedListener(item -> scrollPageToTop(item.getItemId()));
+        }
+        dock = findViewById(R.id.dock);
+        if (dock != null) {
+            glassNav.setBackground(Glass.panel(this, 34, Glass.Style.FLOATING));
+            dock.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                // the page runs to the screen's bottom edge, so it needs the dock's full height
+                int h = b - t + ui.px(8);
+                if (h != pageBottom) {
+                    pageBottom = h;
+                    for (View pg : pages.values()) applyPageBottom(pg);
+                }
+            });
+        }
 
         View aiButton = findViewById(R.id.btn_ai);
         aiButton.setBackground(Glass.panel(this, 28, Glass.Style.ORB));
@@ -176,13 +204,15 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         aiButton.setForeground(rippleDrawable());
         Glass.pressable(aiButton);
         aiButton.setOnClickListener(v -> openAssistant(true));
+        assistant.setAnchor(aiButton);
         aiButton.setTooltipText(getString(R.string.assistant));
 
         setupLaunchPanel();
         loadApps();
         if (savedInstanceState != null) currentPage = savedInstanceState.getInt("page", R.id.nav_library);
         showPage(currentPage, false);
-        rail.setSelectedItemId(currentPage);
+        if (glassNav != null) glassNav.showSelected(currentPage, false);
+        else rail.setSelectedItemId(currentPage);
         if (savedInstanceState != null && savedInstanceState.getBoolean("assistant", false)) {
             root.post(() -> openAssistant(false));
         }
@@ -210,7 +240,13 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             bars[1] = b.top;
             bars[2] = b.right;
             bars[3] = b.bottom;
-            root.setPadding(b.left, b.top, b.right, b.bottom);
+            if (dock != null) {
+                // the page runs under the dock to the bottom edge; the dock keeps clear of the bars
+                root.setPadding(b.left, b.top, b.right, 0);
+                dock.setPadding(ui.px(12) + b.left, 0, ui.px(12) + b.right, ui.px(10) + b.bottom);
+            } else {
+                root.setPadding(b.left, b.top, b.right, b.bottom);
+            }
             assistant.setInsets(b.left, b.top, b.right, Math.max(b.bottom, ime.bottom));
             return WindowInsets.CONSUMED;
         });
@@ -278,6 +314,15 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 new int[] {getColor(R.color.fg_accent), getColor(R.color.fg_accent_2)});
         g.setCornerRadius(ui.px(10));
         mark.setBackground(g);
+        TextView title = findViewById(R.id.header_title);
+        if (title != null) {
+            // brand name lit like the glass: white into the accent
+            title.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                float w = title.getPaint().measureText(title.getText().toString());
+                title.getPaint().setShader(new android.graphics.LinearGradient(0, 0, Math.max(1f, w), 0,
+                        getColor(R.color.fg_text), 0xFFB9E6FF, android.graphics.Shader.TileMode.CLAMP));
+            });
+        }
         headerStatus = findViewById(R.id.header_status);
         headerStatus.setBackground(Glass.panel(this, 16, Glass.Style.CONTROL));
         headerStatus.setForeground(rippleDrawable());
@@ -287,10 +332,12 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     // --- navigation ---------------------------------------------------------------------------
 
     private void showPage(int id, boolean animate) {
+        int oldId = currentPage;
         View old = pages.get(currentPage);
         currentPage = id;
         View page = pages.get(id);
-        if (page == null) {
+        boolean fresh = page == null;
+        if (fresh) {
             page = buildPage(id);
             pages.put(id, page);
             pageContainer.addView(page, new FrameLayout.LayoutParams(
@@ -306,24 +353,63 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             if (old != null && old != page) old.setVisibility(View.GONE);
             page.animate().cancel();
             page.setAlpha(1f);
+            page.setTranslationX(0f);
             page.setTranslationY(0f);
             page.setVisibility(View.VISIBLE);
         } else {
+            // shared axis: the new page comes from the side of its destination in the navigation
+            boolean horizontal = glassNav != null && dock != null;
+            float dir = navIndex(id) >= navIndex(oldId) ? 1f : -1f;
+            float shift = ui.px(horizontal ? 28 : 22) * dir;
             View out = old;
             out.animate().cancel();
-            out.animate().alpha(0f).setDuration(90).setInterpolator(Glass.EMPHASIZED_ACCELERATE)
+            out.animate().alpha(0f).translationX(horizontal ? -shift * 0.6f : 0f)
+                    .translationY(horizontal ? 0f : -shift * 0.6f).setDuration(140)
+                    .setInterpolator(Glass.EMPHASIZED_ACCELERATE).withLayer()
                     .withEndAction(() -> {
                         out.setVisibility(View.GONE);
                         out.setAlpha(1f);
+                        out.setTranslationX(0f);
+                        out.setTranslationY(0f);
                     }).start();
             page.animate().cancel();
             page.setVisibility(View.VISIBLE);
             page.setAlpha(0f);
-            page.setTranslationY(ui.px(14));
-            page.animate().alpha(1f).translationY(0f).setStartDelay(60).setDuration(300)
-                    .setInterpolator(Glass.EMPHASIZED_DECELERATE).start();
+            page.setTranslationX(horizontal ? shift : 0f);
+            page.setTranslationY(horizontal ? 0f : shift);
+            page.animate().alpha(1f).translationX(0f).translationY(0f).setStartDelay(70).setDuration(380)
+                    .setInterpolator(Glass.EMPHASIZED_DECELERATE).withLayer().start();
+            if (fresh) revealPage(page, 110);
         }
         refresh();
+    }
+
+    private int navIndex(int id) {
+        int[] order = {R.id.nav_library, R.id.nav_vrboost, R.id.nav_generator, R.id.nav_lsfg, R.id.nav_setup,
+            R.id.nav_about};
+        for (int i = 0; i < order.length; i++) if (order[i] == id) return i;
+        return 0;
+    }
+
+    /** Sections of a freshly built settings page float in one after another. */
+    private void revealPage(View page, long delay) {
+        if (Glass.reduceMotion() || !(page instanceof ViewGroup)) return;
+        View scroll = ((ViewGroup) page).getChildAt(0);
+        if (!(scroll instanceof ScrollView)) return;
+        ViewGroup col = (ViewGroup) ((ScrollView) scroll).getChildAt(0);
+        int n = Math.min(col.getChildCount(), 12);
+        for (int i = 0; i < n; i++) Glass.reveal(col.getChildAt(i), delay + i * 28L);
+    }
+
+    /** The page scrolls under the floating dock: room at the end so its last item clears it. */
+    private void applyPageBottom(View page) {
+        if (dock == null || !(page instanceof ViewGroup) || ((ViewGroup) page).getChildCount() == 0) return;
+        View c = ((ViewGroup) page).getChildAt(0);
+        if (c instanceof ScrollView) {
+            c.setPadding(c.getPaddingLeft(), c.getPaddingTop(), c.getPaddingRight(), pageBottom + ui.px(16));
+        }
+        RecyclerView grid = page.findViewById(R.id.app_grid);
+        if (grid != null) grid.setPadding(grid.getPaddingLeft(), grid.getPaddingTop(), grid.getPaddingRight(), pageBottom);
     }
 
     private void scrollPageToTop(int id) {
@@ -355,24 +441,40 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         } else {
             buildAbout(ui.page(holder));
         }
+        applyPageBottom(holder);
         return holder;
     }
 
     private void go(int id) {
-        rail.setSelectedItemId(id);
+        if (glassNav != null) glassNav.setSelectedItemId(id);
+        else rail.setSelectedItemId(id);
     }
 
     // --- launch panel -------------------------------------------------------------------------
 
     private void setupLaunchPanel() {
         View launchPanel = findViewById(R.id.launch_panel);
-        launchPanel.setBackground(Glass.panel(this, 26));
+        launchPanel.setBackground(Glass.panel(this, 26, dock != null ? Glass.Style.FLOATING : Glass.Style.CARD));
+        launchOptions = findViewById(R.id.launch_options);
+        View expand = findViewById(R.id.launch_expand);
+        if (expand != null) {
+            GradientDrawable mask = new GradientDrawable();
+            mask.setColor(Color.WHITE);
+            mask.setCornerRadius(ui.px(18));
+            expand.setForeground(new android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(0x1FFFFFFF), null, mask));
+            expand.setOnClickListener(v -> setLaunchExpanded(!launchExpanded, true));
+        }
         selIcon = findViewById(R.id.sel_icon);
         selName = findViewById(R.id.sel_name);
         selDetail = findViewById(R.id.sel_detail);
         launchButton = findViewById(R.id.btn_launch);
         launchHint = findViewById(R.id.launch_hint);
-        modeGroup = findViewById(R.id.mode_group);
+        modeGroup = new GlassSegmented(this, new String[] {getString(R.string.mode_capture),
+            getString(R.string.mode_shizuku)}, prefs.mode() == Prefs.MODE_SHIZUKU ? 1 : 0);
+        modeGroup.setId(R.id.mode_group);
+        ((FrameLayout) findViewById(R.id.mode_slot)).addView(modeGroup, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (BuildConfig.QUEST) {
             // Shizuku only: nothing can be drawn over other apps on Quest
@@ -380,10 +482,9 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             View modeLabel = findViewById(R.id.label_mode);
             if (modeLabel != null) modeLabel.setVisibility(View.GONE);
         }
-        modeGroup.check(prefs.mode() == Prefs.MODE_SHIZUKU ? R.id.btn_mode_shizuku : R.id.btn_mode_capture);
-        modeGroup.addOnButtonCheckedListener((g, id, checked) -> {
-            if (!checked || syncing) return;
-            prefs.putInt("mode", id == R.id.btn_mode_shizuku ? Prefs.MODE_SHIZUKU : Prefs.MODE_PROJECTION);
+        modeGroup.setOnSelect(v -> {
+            if (syncing) return;
+            prefs.putInt("mode", v == 1 ? Prefs.MODE_SHIZUKU : Prefs.MODE_PROJECTION);
             refresh();
         });
 
@@ -404,11 +505,40 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         showSelection();
     }
 
+    /** Portrait dock: shows or hides mode and multiplier under the launch bar. */
+    private void setLaunchExpanded(boolean on, boolean animate) {
+        if (launchOptions == null) return;
+        launchExpanded = on;
+        if (animate && !Glass.reduceMotion()) {
+            android.transition.AutoTransition t = new android.transition.AutoTransition();
+            t.setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER);
+            t.setDuration(360);
+            t.setInterpolator(Glass.EMPHASIZED);
+            t.excludeTarget(root, true);
+            t.excludeChildren(root, true);
+            android.transition.TransitionManager.beginDelayedTransition(host, t);
+        }
+        launchOptions.setVisibility(on ? View.VISIBLE : View.GONE);
+        View chevron = findViewById(R.id.launch_chevron);
+        if (chevron != null) {
+            float to = on ? 90f : -90f;
+            if (animate && !Glass.reduceMotion()) {
+                chevron.animate().rotation(to).setDuration(360).setInterpolator(Glass.EMPHASIZED).start();
+            } else {
+                chevron.setRotation(to);
+            }
+        }
+        View expand = findViewById(R.id.launch_expand);
+        if (expand != null) {
+            expand.setContentDescription(on ? "Hide launch options" : "Show launch options");
+        }
+    }
+
     /** Re-reads mode and multiplier into the launch panel without firing listeners. */
     private void syncLaunchPanel() {
         syncing = true;
-        modeGroup.check(prefs.mode() == Prefs.MODE_SHIZUKU ? R.id.btn_mode_shizuku : R.id.btn_mode_capture);
-        UiKit.select(multiplierGroup, prefs.multiplier() - 2);
+        modeGroup.select(prefs.mode() == Prefs.MODE_SHIZUKU ? 1 : 0, true, false);
+        multiplierGroup.select(prefs.multiplier() - 2, true, false);
         syncing = false;
     }
 
@@ -433,6 +563,13 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             selName.setText(prefs.targetLabel());
             selDetail.setText(BuildConfig.QUEST ? (prefs.targetVr() ? "VR game · VR Boost" : "Flat app · frame generation")
                     : pkg);
+            if (!Glass.reduceMotion() && selIcon.isLaidOut()) {
+                selIcon.setScaleX(0.8f);
+                selIcon.setScaleY(0.8f);
+                selIcon.setAlpha(0.4f);
+                selIcon.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(420)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();
+            }
         }
         // VR games are not frame-generated: no multiplier for them
         boolean vr = prefs.targetVr();
@@ -529,10 +666,26 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     }
 
     private void onAppsLoaded() {
+        boolean firstFill = adapter.getItemCount() == 0;
         adapter.setApps(apps);
+        RecyclerView grid = libraryCount == null ? null
+                : ((View) libraryCount.getParent()).findViewById(R.id.app_grid);
+        if (firstFill && grid != null && !Glass.reduceMotion()) {
+            // the library fills in tile by tile
+            android.view.animation.AnimationSet a = new android.view.animation.AnimationSet(true);
+            a.addAnimation(new android.view.animation.AlphaAnimation(0f, 1f));
+            a.addAnimation(new android.view.animation.ScaleAnimation(0.88f, 1f, 0.88f, 1f,
+                    android.view.animation.Animation.RELATIVE_TO_SELF, 0.5f,
+                    android.view.animation.Animation.RELATIVE_TO_SELF, 0.5f));
+            a.setDuration(360);
+            a.setInterpolator(Glass.EMPHASIZED_DECELERATE);
+            android.view.animation.LayoutAnimationController c = new android.view.animation.LayoutAnimationController(a, 0.06f);
+            grid.setLayoutAnimation(c);
+            grid.scheduleLayoutAnimation();
+        }
         boolean gamesOnly = prefs.raw().getBoolean("gamesOnly", true) && (adapter.hasGames() || BuildConfig.QUEST);
         syncing = true;
-        UiKit.select(filterGroup, gamesOnly ? 0 : 1);
+        filterGroup.select(gamesOnly ? 0 : 1, false, false);
         syncing = false;
         filterGroup.setVisibility(adapter.hasGames() || BuildConfig.QUEST ? View.VISIBLE : View.GONE);
         adapter.setGamesOnly(gamesOnly);
@@ -877,9 +1030,17 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         for (int i = 0; i < presetRows.size(); i++) {
             UiKit.Row r = (UiKit.Row) presetRows.get(i).getTag();
             boolean sel = prefs.preset() == presetIds.get(i);
+            boolean was = Boolean.TRUE.equals(r.icon.getTag());
+            r.icon.setTag(sel);
             r.icon.setVisibility(View.VISIBLE);
             r.icon.setImageResource(sel ? R.drawable.ic_check_circle : R.drawable.ic_radio_off);
             ui.tint(r.icon, sel ? R.color.fg_accent : R.color.fg_text_3);
+            if (sel && !was && r.icon.isLaidOut() && !Glass.reduceMotion()) {
+                r.icon.setScaleX(0.5f);
+                r.icon.setScaleY(0.5f);
+                r.icon.animate().scaleX(1f).scaleY(1f).setDuration(460)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f)).start();
+            }
         }
     }
 
@@ -1318,17 +1479,43 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                     : "Needs the accessibility overlay · see Setup";
         }
         launchHint.setText(hint);
+        if (launchOptions != null && !prefs.targetPackage().isEmpty()) {
+            // portrait launch bar: one line that says how it will run, or what is missing
+            String modeName = BuildConfig.QUEST ? "" : (shizukuMode ? "Shizuku · " : "Capture · ");
+            boolean fsr = prefs.fsr() && prefs.renderScalePercent() < 100 && prefs.processor() != NativeEngine.PROCESSOR_CPU;
+            String compact = running ? "Running · " + gen : vrTarget ? hint
+                    : modeName + gen + " · " + prefs.renderScalePercent() + "%" + (fsr ? " + FSR" : "");
+            String missing = vrTarget || shizukuMode ? "Shizuku off · see Setup" : "Overlay off · see Setup";
+            selDetail.setText(ready || running ? compact : missing);
+            selDetail.setTextColor(getColor(ready || running ? R.color.fg_text_2 : R.color.fg_warn));
+        }
 
         String status = running ? "Running" : ready ? "Ready" : "Setup needed";
         int dotColor = getColor(running || ready ? R.color.fg_ok : R.color.fg_warn);
-        if (!status.contentEquals(headerStatus.getText())) {
-            headerStatus.setText(status);
-            Drawable dot = getDrawable(R.drawable.bg_dot);
-            if (dot != null) {
-                dot = dot.mutate();
-                dot.setTint(dotColor);
+        if (!status.equals(shownStatus)) {
+            boolean first = shownStatus == null;
+            shownStatus = status;
+            Runnable apply = () -> {
+                headerStatus.setText(status);
+                Drawable dot = getDrawable(R.drawable.bg_dot);
+                if (dot != null) {
+                    dot = dot.mutate();
+                    dot.setTint(dotColor);
+                }
+                headerStatus.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
+            };
+            if (first || Glass.reduceMotion()) {
+                apply.run();
+            } else {
+                // cross-fade the chip, then pop it back in
+                headerStatus.animate().cancel();
+                headerStatus.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(110)
+                        .setInterpolator(Glass.EMPHASIZED_ACCELERATE).withEndAction(() -> {
+                            apply.run();
+                            headerStatus.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(380)
+                                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.8f)).start();
+                        }).start();
             }
-            headerStatus.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
         }
 
         if (lsfgRow != null && !importing) {
@@ -1357,6 +1544,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 .setTextColor(getColor(R.color.fg_text))
                 .setActionTextColor(getColor(R.color.fg_accent));
         s.setAnimationMode(Snackbar.ANIMATION_MODE_FADE);
+        if (dock != null) s.setAnchorView(dock); // above the floating dock, not over the navigation
         return s;
     }
 

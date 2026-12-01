@@ -18,7 +18,6 @@ import android.widget.TextView;
 import androidx.core.widget.ImageViewCompat;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
 
@@ -75,7 +74,15 @@ final class UiKit {
 
     /** Scrollable page; returns its column. */
     LinearLayout page(ViewGroup container) {
-        ScrollView scroll = new ScrollView(ctx);
+        ScrollView scroll = new ScrollView(ctx) {
+            // content dissolves under the header; at the bottom it runs on under the glass dock
+            @Override
+            protected float getBottomFadingEdgeStrength() {
+                return 0f;
+            }
+        };
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(px(24));
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
@@ -285,64 +292,52 @@ final class UiKit {
     }
 
     /** Segmented single choice with a title line. */
-    MaterialButtonToggleGroup segmented(LinearLayout group, String title, String[] items, int selected,
-                                        IntListener l) {
+    GlassSegmented segmented(LinearLayout group, String title, String[] items, int selected, IntListener l) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(px(16), px(14), px(16), px(14));
+        box.setPadding(px(16), px(14), px(16), px(16));
         if (title != null) {
             TextView t = text(title, R.style.FgRowTitle);
             t.setPadding(0, 0, 0, px(10));
             box.addView(t);
         }
-        MaterialButtonToggleGroup g = toggleGroup(items, selected, l);
+        GlassSegmented g = toggleGroup(items, selected, l);
         box.addView(g, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         group.addView(box);
         return g;
     }
 
-    MaterialButtonToggleGroup toggleGroup(String[] items, int selected, IntListener l) {
-        MaterialButtonToggleGroup g = new MaterialButtonToggleGroup(ctx);
-        g.setSingleSelection(true);
-        g.setSelectionRequired(true);
-        int[] ids = new int[items.length];
-        for (int i = 0; i < items.length; i++) {
-            MaterialButton b = new MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-            b.setId(View.generateViewId());
-            ids[i] = b.getId();
-            b.setText(items[i]);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp(13));
-            b.setMaxLines(1);
-            b.setEllipsize(TextUtils.TruncateAt.END);
-            b.setPadding(px(6), 0, px(6), 0);
-            g.addView(b, new LinearLayout.LayoutParams(0, target(42), 1));
-        }
-        g.check(ids[Math.max(0, Math.min(items.length - 1, selected))]);
-        g.addOnButtonCheckedListener((group, id, checked) -> {
-            if (!checked) return;
-            for (int i = 0; i < ids.length; i++) if (ids[i] == id) l.onValue(i);
-        });
+    GlassSegmented toggleGroup(String[] items, int selected, IntListener l) {
+        GlassSegmented g = new GlassSegmented(ctx, items, selected);
+        g.setOnSelect(l);
         return g;
     }
 
-    static void select(MaterialButtonToggleGroup g, int index) {
-        if (index >= 0 && index < g.getChildCount()) g.check(g.getChildAt(index).getId());
-    }
-
-    /** Compact tonal button (for row trailing slots and button rows). */
+    /**
+     * Compact button (row trailing slots and button rows), in the same glass as the launch
+     * button: lit accent glass for the main action, clear glass for the others.
+     */
     MaterialButton button(String text, boolean primary, View.OnClickListener l) {
-        MaterialButton b = primary
-                ? new MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonStyle)
-                : new MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        MaterialButton b = new MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp(13));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp(13.5f));
         b.setMinHeight(target(38));
         b.setMinimumHeight(target(38));
         b.setInsetTop(0);
         b.setInsetBottom(0);
-        b.setPadding(px(16), 0, px(16), 0);
+        b.setPadding(px(18), 0, px(18), 0);
+        b.setStrokeWidth(0);
+        b.setBackgroundTintList(null);
+        b.setBackground(Glass.panel(ctx, 19, primary ? Glass.Style.PRIMARY : Glass.Style.CONTROL));
+        b.setTextColor(color(primary ? R.color.fg_on_accent : R.color.fg_text));
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(0xFFFFFFFF);
+        mask.setCornerRadius(px(19));
+        b.setForeground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(primary ? 0x33FFFFFF : 0x24FFFFFF), null, mask));
+        Glass.pressable(b);
         b.setOnClickListener(l);
         return b;
     }
