@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FrameGen VR (Meta Quest 3 / 3S): runs as a 2D panel app in Horizon OS. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- immersive VR games are listed through Quest's own launcher category -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="com.oculus.intent.category.VR" />
+        </intent>
+    </queries>
+
+    <application>
+        <!-- default panel sizes in the headset -->
+        <activity android:name=".MainActivity">
+            <layout
+                android:defaultWidth="1280dp"
+                android:defaultHeight="800dp"
+                android:gravity="center" />
+        </activity>
+        <activity android:name=".VirtualDisplayActivity">
+            <layout
+                android:defaultWidth="1280dp"
+                android:defaultHeight="720dp"
+                android:gravity="center" />
+        </activity>
+    </application>
+</manifest>

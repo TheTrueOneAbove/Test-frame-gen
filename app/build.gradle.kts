@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.thetrueoneabove.framegen"
         minSdk = 34
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.5.0"
+        versionCode = 7
+        versionName = "1.5.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -22,6 +22,24 @@ android {
                 arguments += listOf("-DANDROID_STL=c++_static")
                 cppFlags += listOf("-std=c++20", "-fexceptions", "-frtti")
             }
+        }
+    }
+
+    // Two apps from one code base: FrameGen for phones and FrameGen VR for
+    // Meta Quest 3 / 3S (own package, so both can be installed side by side).
+    flavorDimensions += "device"
+    productFlavors {
+        create("phone") {
+            dimension = "device"
+            isDefault = true
+            buildConfigField("boolean", "QUEST", "false")
+        }
+        create("quest") {
+            dimension = "device"
+            applicationIdSuffix = ".vr"
+            versionCode = 1
+            versionName = "1.0.0"
+            buildConfigField("boolean", "QUEST", "true")
         }
     }
 

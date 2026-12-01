@@ -379,6 +379,7 @@ public class AiClientTest {
         @Override public JSONObject setupStatus() throws JSONException { return new JSONObject().put("shizuku_running", false); }
         @Override public boolean lsfgImported() { return false; }
         @Override public float displayRefreshRate() { return 120f; }
+        @Override public VrBoost vrBoost() { return new VrBoost(RuntimeEnvironment.getApplication()); }
     }
 
     @Test
@@ -446,7 +447,7 @@ public class AiClientTest {
     @Test
     public void toolSchemasAreWellFormed() throws Exception {
         JSONArray specs = AiTools.SPECS;
-        assertEquals(6, specs.length());
+        assertEquals(BuildConfig.QUEST ? 7 : 6, specs.length());
         for (int i = 0; i < specs.length(); i++) {
             JSONObject s = specs.getJSONObject(i);
             assertTrue(s.getString("name").matches("^[a-z_]{1,64}$"));

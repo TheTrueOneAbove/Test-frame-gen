@@ -113,6 +113,14 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     // tuning page
     private final List<View> presetRows = new ArrayList<>();
+    private final List<Integer> presetIds = new ArrayList<>();
+
+    // VR Boost page (FrameGen VR)
+    private LinearLayout vrBoostColumn;
+    private String vrBoostShownFor;
+    private VrBoost vrBoost;
+    private final List<View> vrPresetRows = new ArrayList<>();
+    private TextView vrSummary;
 
     private final Shizuku.OnRequestPermissionResultListener shizukuListener =
             (code, result) -> runOnUiThread(this::refresh);
@@ -339,6 +347,9 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             buildLsfg(ui.page(holder));
         } else if (id == R.id.nav_setup) {
             buildSetup(ui.page(holder));
+        } else if (id == R.id.nav_vrboost) {
+            vrBoostColumn = ui.page(holder);
+            buildVrBoost(vrBoostColumn);
         } else {
             buildAbout(ui.page(holder));
         }
@@ -361,6 +372,12 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         launchHint = findViewById(R.id.launch_hint);
         modeGroup = findViewById(R.id.mode_group);
 
+        if (BuildConfig.QUEST) {
+            // Shizuku only: nothing can be drawn over other apps on Quest
+            modeGroup.setVisibility(View.GONE);
+            View modeLabel = findViewById(R.id.label_mode);
+            if (modeLabel != null) modeLabel.setVisibility(View.GONE);
+        }
         modeGroup.check(prefs.mode() == Prefs.MODE_SHIZUKU ? R.id.btn_mode_shizuku : R.id.btn_mode_capture);
         modeGroup.addOnButtonCheckedListener((g, id, checked) -> {
             if (!checked || syncing) return;
@@ -412,8 +429,15 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             selIcon.setPadding(0, 0, 0, 0);
             AppLibrary.icon(selIcon, pkg);
             selName.setText(prefs.targetLabel());
-            selDetail.setText(pkg);
+            selDetail.setText(BuildConfig.QUEST ? (prefs.targetVr() ? "VR game · VR Boost" : "Flat app · frame generation")
+                    : pkg);
         }
+        // VR games are not frame-generated: no multiplier for them
+        boolean vr = prefs.targetVr();
+        View multLabel = findViewById(R.id.label_multiplier);
+        if (multLabel != null) multLabel.setVisibility(vr ? View.GONE : View.VISIBLE);
+        if (multiplierGroup != null) multiplierGroup.setVisibility(vr ? View.GONE : View.VISIBLE);
+        if (vrBoostColumn != null && vrBoostShownFor != null && !vrBoostShownFor.equals(pkg)) rebuildVrBoost();
     }
 
     private String generatorName() {
@@ -469,7 +493,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             if (glm.getSpanCount() != span) glm.setSpanCount(span);
         });
         adapter = new AppLibrary.Adapter(app -> {
-            prefs.setTarget(app.pkg, app.activity, app.label);
+            prefs.setTarget(app.pkg, app.activity, app.label, app.vr);
             showSelection();
             refresh();
         });
@@ -490,7 +514,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             @Override
             public void afterTextChanged(Editable s) {}
         });
-        filterGroup = ui.toggleGroup(new String[] {"Games", "All apps"}, 0, v -> {
+        String[] tabs = BuildConfig.QUEST ? new String[] {"VR games", "Flat apps"} : new String[] {"Games", "All apps"};
+        filterGroup = ui.toggleGroup(tabs, 0, v -> {
             if (syncing) return;
             prefs.putBool("gamesOnly", v == 0);
             adapter.setGamesOnly(v == 0);
@@ -503,11 +528,11 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     private void onAppsLoaded() {
         adapter.setApps(apps);
-        boolean gamesOnly = prefs.raw().getBoolean("gamesOnly", true) && adapter.hasGames();
+        boolean gamesOnly = prefs.raw().getBoolean("gamesOnly", true) && (adapter.hasGames() || BuildConfig.QUEST);
         syncing = true;
         UiKit.select(filterGroup, gamesOnly ? 0 : 1);
         syncing = false;
-        filterGroup.setVisibility(adapter.hasGames() ? View.VISIBLE : View.GONE);
+        filterGroup.setVisibility(adapter.hasGames() || BuildConfig.QUEST ? View.VISIBLE : View.GONE);
         adapter.setGamesOnly(gamesOnly);
         updateLibraryCount();
     }
@@ -516,6 +541,12 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         if (apps == null || adapter == null) return;
         int n = adapter.shownCount();
         boolean games = adapter.gamesOnly();
+        if (BuildConfig.QUEST) {
+            libraryCount.setText(n + (games ? (n == 1 ? " VR game" : " VR games") : (n == 1 ? " flat app" : " flat apps")));
+            libraryEmpty.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
+            libraryEmpty.setText(games ? "No VR games found." : "No flat apps match your search.");
+            return;
+        }
         libraryCount.setText(n + (games ? (n == 1 ? " game" : " games") : (n == 1 ? " app" : " apps")));
         libraryEmpty.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
         libraryEmpty.setText(games ? "No games found.\nShow all apps to pick any app."
@@ -530,11 +561,15 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         LinearLayout pre = ui.section(p, "Preset");
         boolean elite = Prefs.isSnapdragon8Elite();
         presetRows.clear();
+        presetIds.clear();
         for (int i = 0; i < Prefs.PRESET_NAMES.length; i++) {
+            if (!Prefs.presetVisible(i)) continue;
             final int preset = i;
+            presetIds.add(i);
             UiKit.Row r = ui.row(pre, R.drawable.ic_check_circle, Prefs.PRESET_NAMES[i], Prefs.PRESET_DETAILS[i],
                     v -> applyPreset(preset));
-            if (i == Prefs.PRESET_ELITE && elite) r.trailing.addView(ui.badge("Recommended", R.color.fg_accent));
+            if ((i == Prefs.PRESET_ELITE && elite) || (i == Prefs.PRESET_QUEST && BuildConfig.QUEST))
+                r.trailing.addView(ui.badge("Recommended", R.color.fg_accent));
             r.view.setTag(r);
             presetRows.add(r.view);
         }
@@ -818,7 +853,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private void updatePresetRows() {
         for (int i = 0; i < presetRows.size(); i++) {
             UiKit.Row r = (UiKit.Row) presetRows.get(i).getTag();
-            boolean sel = prefs.preset() == i;
+            boolean sel = prefs.preset() == presetIds.get(i);
             r.icon.setVisibility(View.VISIBLE);
             r.icon.setImageResource(sel ? R.drawable.ic_check_circle : R.drawable.ic_radio_off);
             ui.tint(r.icon, sel ? R.color.fg_accent : R.color.fg_text_3);
@@ -893,6 +928,24 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     // --- setup page ---------------------------------------------------------------------------
 
     private void buildSetup(LinearLayout p) {
+        if (BuildConfig.QUEST) {
+            ui.pageHeader(p, "Setup", "FrameGen VR needs Shizuku for VR Boost and for frame generation.");
+            LinearLayout shz = ui.section(p, "Shizuku");
+            shizukuRow = ui.row(shz, R.drawable.ic_error, "Shizuku", null, null);
+            LinearLayout how = ui.section(p, "How to start Shizuku on Quest");
+            ui.row(how, 0, "1. Developer mode", "In the Meta Horizon app on your phone, open your headset's "
+                    + "settings and turn on Developer mode, then restart the headset.", null);
+            ui.row(how, 0, "2. Install Shizuku", "Sideload the Shizuku app (shizuku.rikka.app) onto the headset, "
+                    + "like FrameGen VR.", null);
+            ui.row(how, 0, "3. Start it", "Connect the headset to a computer with a USB cable, allow USB "
+                    + "debugging in the headset, and run the command Shizuku shows under \u201cStart via "
+                    + "connected computer\u201d. Repeat this after every reboot.", null);
+            ui.row(how, 0, "4. Allow FrameGen VR", "Come back here and tap Grant.", null);
+            ui.footnote(p, "Shizuku runs FrameGen VR's helper with the same rights as a USB debugging connection: "
+                    + "it creates the private display for flat games and sets the VR Boost values.");
+            updateSetup();
+            return;
+        }
         ui.pageHeader(p, "Setup", "What each mode needs. Everything here is one-time.");
         LinearLayout cap = ui.section(p, "Screen capture mode");
         a11yRow = ui.row(cap, R.drawable.ic_error, "Accessibility overlay", null, null);
@@ -908,6 +961,13 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     }
 
     private void updateSetup() {
+        if (BuildConfig.QUEST && shizukuRow != null) {
+            boolean avail = ShizukuHelper.available(), granted = ShizukuHelper.granted();
+            setupRow(shizukuRow, granted, granted ? "Ready" : avail ? "Running · needs permission" : "Not running",
+                    granted ? null : avail ? ui.button("Grant", true, v -> ShizukuHelper.request())
+                            : ui.button("Get Shizuku", false, v -> openUrl("https://shizuku.rikka.app/")));
+            return;
+        }
         if (a11yRow == null) return;
         boolean a11y = FgAccessibilityService.isEnabled(this);
         boolean overlay = Settings.canDrawOverlays(this);
@@ -958,10 +1018,184 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         refresh();
     }
 
+    // --- VR Boost (FrameGen VR) -------------------------------------------------------------
+
+    @Override
+    public VrBoost vrBoost() {
+        if (vrBoost == null) vrBoost = new VrBoost(this);
+        return vrBoost;
+    }
+
+    /** The selected app if it is a VR game, else null. */
+    private AppLibrary.App vrTarget() {
+        if (!prefs.targetVr() || prefs.targetPackage().isEmpty()) return null;
+        return new AppLibrary.App(prefs.targetPackage(), prefs.targetActivity(), prefs.targetLabel(), true, true);
+    }
+
+    private void buildVrBoost(LinearLayout p) {
+        AppLibrary.App app = vrTarget();
+        vrBoostShownFor = prefs.targetPackage();
+        ui.pageHeader(p, "VR Boost", "Per-game settings that stop frame drops in VR games.");
+
+        LinearLayout why = ui.section(p, null);
+        ui.paragraph(why, "Quest doesn't let any app insert frames into a VR game, and Meta's own Space Warp "
+                + "only works in games built for it. When a VR game drops frames, the headset already "
+                + "re-projects your head movement; VR Boost removes the cause instead. It makes every frame "
+                + "cheaper to render (resolution, foveated rendering) and lets the chip run faster (CPU and "
+                + "GPU levels). Flat (2D) games get real frame generation: pick one under Flat apps.");
+
+        LinearLayout game = ui.section(p, "Game");
+        if (app == null) {
+            UiKit.Row r = ui.row(game, R.drawable.ic_nav_library, "No VR game selected",
+                    "Pick one under VR games in the library", v -> go(R.id.nav_library));
+            r.trailing.addView(ui.chevron());
+            return;
+        }
+        UiKit.Row g = ui.row(game, 0, app.label, app.pkg, v -> go(R.id.nav_library));
+        g.trailing.addView(ui.chevron());
+        VrProfile prof = vrBoost().profile(app.pkg);
+        vrSummary = g.subtitle;
+        g.setSubtitle(prof.summary());
+
+        LinearLayout pre = ui.section(p, "Preset");
+        vrPresetRows.clear();
+        for (int i = 0; i < VrProfile.PRESET_NAMES.length; i++) {
+            final int idx = i;
+            UiKit.Row r = ui.row(pre, R.drawable.ic_radio_off, VrProfile.PRESET_NAMES[i], VrProfile.PRESET_DETAILS[i],
+                    v -> {
+                        vrBoost().save(app.pkg, VrProfile.preset(idx));
+                        rebuildVrBoost();
+                        refresh();
+                    });
+            if (i == 1) r.trailing.addView(ui.badge("Recommended", R.color.fg_accent));
+            r.view.setTag(r);
+            vrPresetRows.add(r.view);
+        }
+        updateVrPresetRows(prof);
+
+        LinearLayout set = ui.section(p, "Settings");
+        int[] rates = VrProfile.REFRESH_RATES;
+        int rateIdx = 0;
+        for (int i = 0; i < rates.length; i++) if (rates[i] == prof.refreshHz) rateIdx = i + 1;
+        ui.segmented(set, "Refresh rate", new String[] {"Game", "72 Hz", "90 Hz", "120 Hz"}, rateIdx, v -> {
+            prof.refreshHz = v == 0 ? 0 : rates[v - 1];
+            vrChanged(app, prof);
+        });
+        ui.slider(set, "Render resolution", "Per eye. 100% = " + VrProfile.STOCK_W + " × " + VrProfile.STOCK_H
+                        + ", the Quest 3 / 3S default. Lowering it is the biggest win against frame drops.",
+                45, 150, 5, prof.resolutionPct == 0 ? 45 : prof.resolutionPct,
+                v -> v <= 45 ? "Game" : v + "%", v -> {
+                    prof.resolutionPct = v <= 45 ? 0 : v;
+                    vrChanged(app, prof);
+                });
+        ui.segmented(set, "Foveated rendering", new String[] {"Game", "Off", "Low", "Med", "High", "Max"},
+                prof.foveation + 1, v -> {
+                    prof.foveation = v - 1;
+                    vrChanged(app, prof);
+                });
+        ui.segmented(set, "Dynamic foveation", new String[] {"Game", "On", "Off"},
+                prof.dynamicFoveation < 0 ? 0 : prof.dynamicFoveation == 1 ? 1 : 2, v -> {
+                    prof.dynamicFoveation = v == 0 ? -1 : v == 1 ? 1 : 0;
+                    vrChanged(app, prof);
+                });
+        ui.slider(set, "CPU level", "Higher runs the processor faster: warmer and more battery.", -1, 5, 1,
+                prof.cpuLevel, v -> v < 0 ? "Game" : String.valueOf(v), v -> {
+                    prof.cpuLevel = v;
+                    vrChanged(app, prof);
+                });
+        ui.slider(set, "GPU level", "Higher runs the graphics faster: warmer and more battery.", -1, 5, 1,
+                prof.gpuLevel, v -> v < 0 ? "Game" : String.valueOf(v), v -> {
+                    prof.gpuLevel = v;
+                    vrChanged(app, prof);
+                });
+
+        LinearLayout act = ui.section(p, "Apply");
+        LinearLayout row = ui.buttonRow(act);
+        MaterialButton go = ui.button("Boost & launch", true, v -> boostAndLaunch());
+        go.setIconResource(R.drawable.ic_play);
+        go.setIconSize(ui.px(18));
+        ui.addButton(row, go);
+        ui.addButton(row, ui.button("Reset headset", false, v -> {
+            if (!ShizukuHelper.granted()) {
+                snackWithSetup("Shizuku isn't ready");
+                return;
+            }
+            VrBoost.reset(this, err -> snack(err == null ? "All VR games use their own settings again" : err));
+        }));
+        ui.addButton(row, ui.button("Check live values", false, v -> showLiveValues()));
+        ui.footnote(p, "Settings take effect when the game starts, so Boost & launch restarts it. They stay "
+                + "active for every VR game until you tap Reset headset or reboot the headset. CPU or GPU "
+                + "level 4 and 5 make the headset warmer and drain the battery faster.");
+    }
+
+    private void vrChanged(AppLibrary.App app, VrProfile prof) {
+        prof.sanitize();
+        vrBoost().save(app.pkg, prof);
+        if (vrSummary != null) vrSummary.setText(prof.summary());
+        updateVrPresetRows(prof);
+        refresh();
+    }
+
+    private void updateVrPresetRows(VrProfile prof) {
+        for (int i = 0; i < vrPresetRows.size(); i++) {
+            UiKit.Row r = (UiKit.Row) vrPresetRows.get(i).getTag();
+            boolean sel = VrProfile.preset(i).properties().equals(prof.properties());
+            r.icon.setImageResource(sel ? R.drawable.ic_check_circle : R.drawable.ic_radio_off);
+            ui.tint(r.icon, sel ? R.color.fg_accent : R.color.fg_text_3);
+        }
+    }
+
+    private void rebuildVrBoost() {
+        if (vrBoostColumn == null) return;
+        View scroll = (View) vrBoostColumn.getParent();
+        int y = scroll.getScrollY();
+        vrBoostColumn.removeAllViews();
+        buildVrBoost(vrBoostColumn);
+        scroll.post(() -> scroll.scrollTo(0, y));
+    }
+
+    private void boostAndLaunch() {
+        AppLibrary.App app = vrTarget();
+        if (app == null) {
+            snack("Pick a VR game in the library first");
+            go(R.id.nav_library);
+            return;
+        }
+        if (!ShizukuHelper.granted()) {
+            snackWithSetup("Shizuku isn't ready");
+            return;
+        }
+        VrProfile prof = vrBoost().profile(app.pkg);
+        snack("Starting " + app.label + " · " + prof.summary());
+        VrBoost.applyAndLaunch(this, app, prof, err -> {
+            if (err != null) snack(err);
+        });
+    }
+
+    private void showLiveValues() {
+        if (!ShizukuHelper.granted()) {
+            snackWithSetup("Shizuku isn't ready");
+            return;
+        }
+        VrBoost.readLive(this, out -> {
+            StringBuilder sb = new StringBuilder();
+            for (String line : out == null ? new String[0] : out.split("\n")) {
+                int eq = line.indexOf('=');
+                if (eq <= 0) continue;
+                String v = line.substring(eq + 1).trim();
+                sb.append(line.substring(0, eq).replace("debug.oculus.", "")).append(": ")
+                        .append(v.isEmpty() ? "game default" : v).append('\n');
+            }
+            new MaterialAlertDialogBuilder(this).setTitle("Headset values now")
+                    .setMessage(sb.length() == 0 ? "Couldn't read the values" : sb.toString().trim())
+                    .setPositiveButton(android.R.string.ok, null).show();
+        });
+    }
+
     // --- about page ---------------------------------------------------------------------------
 
     private void buildAbout(LinearLayout p) {
-        ui.pageHeader(p, "About", "FrameGen " + BuildConfig.VERSION_NAME);
+        ui.pageHeader(p, "About", getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME);
         LinearLayout c = ui.section(p, null);
         ui.paragraph(c, "Frame generation for Android games: LSFG 3.1 from your own Lossless.dll, or a built-in "
                 + "motion-compensated interpolator. One Vulkan device, zero-copy capture, vsync-aligned pacing.");
@@ -1003,7 +1237,13 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         String gen = generatorName() + " " + prefs.multiplier() + "×";
         String hint;
         boolean ready;
-        if (running) {
+        boolean vrTarget = prefs.targetVr() && !running;
+        launchButton.setText(running ? getString(R.string.stop) : vrTarget ? "Boost & launch" : getString(R.string.launch));
+        if (vrTarget) {
+            ready = shzGranted;
+            hint = shzGranted ? "VR Boost: " + vrBoost().profile(prefs.targetPackage()).summary()
+                    : "Shizuku isn't ready · see Setup";
+        } else if (running) {
             hint = "Running · " + gen;
             ready = true;
         } else if (shizukuMode) {
@@ -1088,7 +1328,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     @Override
     public void selectApp(AppLibrary.App app) {
-        prefs.setTarget(app.pkg, app.activity, app.label);
+        prefs.setTarget(app.pkg, app.activity, app.label, app.vr);
         if (adapter != null) adapter.setSelected(app.pkg);
         showSelection();
         refresh();
@@ -1102,6 +1342,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             case "lsfg": id = R.id.nav_lsfg; break;
             case "setup": id = R.id.nav_setup; break;
             case "about": id = R.id.nav_about; break;
+            case "vr_boost": id = BuildConfig.QUEST ? R.id.nav_vrboost : R.id.nav_library; break;
             default: id = R.id.nav_library; break;
         }
         go(id);
@@ -1111,6 +1352,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     public void settingsChanged() {
         background.setPalette(prefs.backgroundStyle() == Prefs.BG_CUSTOM ? prefs.backgroundColor() : 0);
         rebuildTuning();
+        rebuildVrBoost();
         syncLaunchPanel();
         pushSettings();
         refresh();
@@ -1146,6 +1388,10 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         if (prefs.targetPackage().isEmpty() || prefs.targetActivity().isEmpty()) {
             snack("Pick a game from the library first");
             go(R.id.nav_library);
+            return;
+        }
+        if (prefs.targetVr()) {
+            boostAndLaunch();
             return;
         }
         if (prefs.mode() == Prefs.MODE_SHIZUKU) {

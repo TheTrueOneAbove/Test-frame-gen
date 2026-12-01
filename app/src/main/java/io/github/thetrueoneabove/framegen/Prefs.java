@@ -26,7 +26,8 @@ public final class Prefs {
         return sp;
     }
 
-    public int mode() { return sp.getInt("mode", MODE_PROJECTION); }
+    /** FrameGen VR only has Shizuku mode (nothing can be drawn over Quest apps). */
+    public int mode() { return BuildConfig.QUEST ? MODE_SHIZUKU : sp.getInt("mode", MODE_PROJECTION); }
     public int backend() { return sp.getInt("backend", NativeEngine.BACKEND_AUTO); }
     /** output frames per real frame (2 = double the frame rate) */
     public int multiplier() { return clamp(sp.getInt("multiplier", 2), 2, 6); }
@@ -80,16 +81,24 @@ public final class Prefs {
     public static final int PRESET_QUALITY = 3;
     public static final int PRESET_BATTERY = 4;
     public static final int PRESET_HEAVY = 5;
+    public static final int PRESET_QUEST = 6;
     public static final String[] PRESET_NAMES = {
         "Snapdragon 8 Elite", "Balanced", "Max smoothness", "Best quality", "Battery saver",
-        "GPU-heavy games"};
+        "GPU-heavy games", "Meta Quest 3 / 3S"};
     public static final String[] PRESET_DETAILS = {
         "Tuned for Galaxy S25: 65% resolution, LSFG performance, flow 50%, 2x",
         "80% resolution, LSFG performance, flow 60%, 2x",
         "75% resolution, flow 50%, 3x (adaptive keeps it within the display rate)",
         "Full resolution, LSFG quality, flow 75%, 2x - needs a lot of GPU headroom",
         "50% resolution, flow 35%, 2x - coolest and longest battery",
-        "For shaders and other GPU-bound games: CPU + GPU processor, 70% resolution, 2x"};
+        "For shaders and other GPU-bound games: CPU + GPU processor, 70% resolution, 2x",
+        "Flat games in a Quest panel: full panel resolution, LSFG performance, flow 50%, 2x"};
+
+    /** Presets offered on this device type (the phone chip preset makes no sense on Quest). */
+    public static boolean presetVisible(int preset) {
+        if (BuildConfig.QUEST) return preset != PRESET_ELITE;
+        return preset != PRESET_QUEST;
+    }
 
     /** Snapdragon 8 Elite family (Galaxy S25 series and similar). */
     public static boolean isSnapdragon8Elite() {
@@ -114,6 +123,7 @@ public final class Prefs {
             case PRESET_QUALITY: scale = 100; flow = 75; mult = 2; perf = false; quality = 2; break;
             case PRESET_BATTERY: scale = 50; flow = 35; mult = 2; perf = true; quality = 0; break;
             case PRESET_HEAVY: scale = 70; flow = 35; mult = 2; perf = true; quality = 1; break;
+            case PRESET_QUEST: scale = 100; flow = 50; mult = 2; perf = true; quality = 1; break;
             default: preset = PRESET_BALANCED; scale = 80; flow = 60; mult = 2; perf = true; quality = 1; break;
         }
         int processor = preset == PRESET_HEAVY ? NativeEngine.PROCESSOR_HYBRID : NativeEngine.PROCESSOR_GPU;
@@ -127,7 +137,7 @@ public final class Prefs {
     /** First launch of 1.2+: start from the optimized preset for this device. */
     public boolean applyDefaultPresetOnce() {
         if (sp.getBoolean("presetDefaulted", false)) return false;
-        applyPreset(isSnapdragon8Elite() ? PRESET_ELITE : PRESET_BALANCED);
+        applyPreset(BuildConfig.QUEST ? PRESET_QUEST : isSnapdragon8Elite() ? PRESET_ELITE : PRESET_BALANCED);
         sp.edit().putBoolean("presetDefaulted", true).apply();
         return true;
     }
@@ -138,9 +148,16 @@ public final class Prefs {
     }
 
     public void setTarget(String pkg, String activity, String label) {
-        sp.edit().putString("targetPackage", pkg).putString("targetActivity", activity)
-                .putString("targetLabel", label).apply();
+        setTarget(pkg, activity, label, false);
     }
+
+    /** @param vr immersive VR game (FrameGen VR: launched with VR Boost, not frame generation) */
+    public void setTarget(String pkg, String activity, String label, boolean vr) {
+        sp.edit().putString("targetPackage", pkg).putString("targetActivity", activity)
+                .putString("targetLabel", label).putBoolean("targetVr", vr).apply();
+    }
+
+    public boolean targetVr() { return BuildConfig.QUEST && sp.getBoolean("targetVr", false); }
 
     static int clamp(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
