@@ -50,6 +50,8 @@ struct Config {
     bool bypass = false;           ///< show real frames only
     Processor processor = Processor::Gpu; ///< applied when the capture surface is created
     bool protectGame = true;       ///< back off automatically when the game loses frames
+    bool fsr = false;              ///< FSR 1 upscaling when frames are smaller than the screen
+    float sharpness = 0.8F;        ///< FSR RCAS sharpness 0 .. 1
 };
 
 struct Stats {
@@ -62,6 +64,7 @@ struct Stats {
     int32_t multiplier = 1;
     int32_t width = 0;
     int32_t height = 0;
+    int32_t upscaled = 0;          ///< 1 while frames go through FSR
 };
 
 class Engine {

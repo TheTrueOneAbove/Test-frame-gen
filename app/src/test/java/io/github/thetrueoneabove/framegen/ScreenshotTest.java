@@ -230,6 +230,26 @@ public class ScreenshotTest {
         new Prefs(RuntimeEnvironment.getApplication()).putInt("processor", NativeEngine.PROCESSOR_GPU);
     }
 
+    /** FSR upscaling controls, and the DeX monitor section with a connected 1080p monitor. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
+    public void upscalingAndMonitor() throws Exception {
+        int monitor = org.robolectric.shadows.ShadowDisplayManager.addDisplay("w1920dp-h1080dp-mdpi");
+        MainActivity act = start(Prefs.THEME_GLASS);
+        NavigationRailView rail = act.findViewById(R.id.nav_rail);
+        rail.setSelectedItemId(R.id.nav_generator);
+        settle();
+        for (String section : new String[] {"Upscaling", "Monitor · Samsung DeX"}) {
+            TextView label = findText(act.findViewById(R.id.page_container), section);
+            View p = label;
+            while (!(p.getParent() instanceof android.widget.ScrollView)) p = (View) p.getParent();
+            ((android.widget.ScrollView) p.getParent()).scrollTo(0, label.getTop() - 20);
+            settle();
+            shoot(act, section.startsWith("Up") ? "upscaling_section" : "monitor_section");
+        }
+        org.robolectric.shadows.ShadowDisplayManager.removeDisplay(monitor);
+    }
+
     /** Custom background colour: library, plus the tuning page scrolled to the colour picker. */
     @Test
     @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")

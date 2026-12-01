@@ -46,6 +46,11 @@ public:
     VkPipeline warp = VK_NULL_HANDLE;
 };
 
+/// Graphics pipeline drawing a fullscreen triangle (no vertex input, no blending,
+/// dynamic viewport + scissor) into subpass 0 of {@code rp}.
+VkPipeline makeFullscreenPipeline(VkDevice device, VkPipelineCache cache, VkRenderPass rp,
+                                  VkPipelineLayout layout, VkShaderModule vs, VkShaderModule fs);
+
 /// Default warp tuning parameters.
 inline void defaultWarpParams(float out[4]) {
     out[0] = 0.08F; // luma mismatch where blending starts to back off

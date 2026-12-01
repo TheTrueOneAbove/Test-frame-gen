@@ -91,7 +91,7 @@ JNI_FN(void, nativeSetConfig)(JNIEnv*, jclass, jlong h, jint backend, jint multi
                               jfloat lsfgFlowScale, jboolean lsfgPerformance, jboolean allowFp16,
                               jfloat builtinFlowScale, jboolean adaptive, jboolean preRotate,
                               jboolean vsyncAlign, jboolean bypass, jint processor,
-                              jboolean protectGame) {
+                              jboolean protectGame, jboolean fsr, jfloat sharpness) {
     fg::Config c{};
     c.backend = static_cast<fg::Backend>(backend);
     c.multiplier = multiplier;
@@ -105,6 +105,8 @@ JNI_FN(void, nativeSetConfig)(JNIEnv*, jclass, jlong h, jint backend, jint multi
     c.bypass = bypass == JNI_TRUE;
     c.processor = static_cast<fg::Processor>(std::clamp<jint>(processor, 0, 2));
     c.protectGame = protectGame == JNI_TRUE;
+    c.fsr = fsr == JNI_TRUE;
+    c.sharpness = std::clamp(sharpness, 0.0F, 1.0F);
     E(h)->setConfig(c);
 }
 
@@ -122,10 +124,11 @@ JNI_FN(void, nativeStop)(JNIEnv*, jclass, jlong h) {
 
 JNI_FN(void, nativeGetStats)(JNIEnv* env, jclass, jlong h, jfloatArray out) {
     const fg::Stats s = E(h)->stats();
-    const jfloat v[9] = {s.realFps, s.outputFps, s.processMs, static_cast<jfloat>(s.activeBackend),
-                         static_cast<jfloat>(s.multiplier), static_cast<jfloat>(s.width),
-                         static_cast<jfloat>(s.height), s.gpuMs, static_cast<jfloat>(s.protectLevel)};
-    const jsize n = std::min<jsize>(env->GetArrayLength(out), 9);
+    const jfloat v[10] = {s.realFps, s.outputFps, s.processMs, static_cast<jfloat>(s.activeBackend),
+                          static_cast<jfloat>(s.multiplier), static_cast<jfloat>(s.width),
+                          static_cast<jfloat>(s.height), s.gpuMs, static_cast<jfloat>(s.protectLevel),
+                          static_cast<jfloat>(s.upscaled)};
+    const jsize n = std::min<jsize>(env->GetArrayLength(out), 10);
     env->SetFloatArrayRegion(out, 0, n, v);
 }
 

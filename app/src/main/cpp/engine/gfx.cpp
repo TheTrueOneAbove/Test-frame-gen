@@ -45,8 +45,10 @@ VkPipelineLayout makeLayout(VkDevice device, VkDescriptorSetLayout setLayout) {
     return l;
 }
 
-VkPipeline makePipeline(VkDevice device, VkPipelineCache cache, VkRenderPass rp,
-                        VkPipelineLayout layout, VkShaderModule vs, VkShaderModule fs) {
+} // namespace
+
+VkPipeline makeFullscreenPipeline(VkDevice device, VkPipelineCache cache, VkRenderPass rp,
+                                  VkPipelineLayout layout, VkShaderModule vs, VkShaderModule fs) {
     const VkPipelineShaderStageCreateInfo stages[2] = {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
          .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vs, .pName = "main"},
@@ -105,8 +107,6 @@ VkPipeline makePipeline(VkDevice device, VkPipelineCache cache, VkRenderPass rp,
     return p;
 }
 
-} // namespace
-
 bool GfxPipelines::init(VkDevice dev, VkPipelineCache cache, VkRenderPass renderPass,
                         std::string& err) {
     destroy();
@@ -130,8 +130,8 @@ bool GfxPipelines::init(VkDevice dev, VkPipelineCache cache, VkRenderPass render
     VkShaderModule bfs = makeShaderModule(device, spv::blit_frag, sizeof(spv::blit_frag));
     VkShaderModule wfs = makeShaderModule(device, spv::warp_frag, sizeof(spv::warp_frag));
     if (vs && bfs && wfs) {
-        blit = makePipeline(device, cache, renderPass, blitLayout, vs, bfs);
-        warp = makePipeline(device, cache, renderPass, warpLayout, vs, wfs);
+        blit = makeFullscreenPipeline(device, cache, renderPass, blitLayout, vs, bfs);
+        warp = makeFullscreenPipeline(device, cache, renderPass, warpLayout, vs, wfs);
     }
     if (vs) vkDestroyShaderModule(device, vs, nullptr);
     if (bfs) vkDestroyShaderModule(device, bfs, nullptr);

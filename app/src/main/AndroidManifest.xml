@@ -35,6 +35,15 @@
         android:theme="@style/AppTheme"
         tools:targetApi="37">
 
+        <!-- Samsung DeX: keep the process alive when switching between the phone and DeX
+             (density change) and in DeX dual mode -->
+        <meta-data
+            android:name="com.samsung.android.keepalive.density"
+            android:value="true" />
+        <meta-data
+            android:name="com.samsung.android.multidisplay.keep_process_alive"
+            android:value="true" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -51,6 +60,7 @@
             android:excludeFromRecents="false"
             android:exported="false"
             android:launchMode="singleTask"
+            android:resizeableActivity="true"
             android:theme="@style/FullscreenTheme" />
 
         <service

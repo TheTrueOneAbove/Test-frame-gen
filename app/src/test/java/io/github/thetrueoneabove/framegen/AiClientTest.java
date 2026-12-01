@@ -363,7 +363,7 @@ public class AiClientTest {
 
     // --- tools --------------------------------------------------------------------------------
 
-    private static final class FakeHost implements AiTools.Host {
+    static final class FakeHost implements AiTools.Host {
         final Prefs prefs = new Prefs(RuntimeEnvironment.getApplication());
         int changes;
         String page;

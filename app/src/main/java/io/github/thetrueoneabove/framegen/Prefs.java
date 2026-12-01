@@ -40,6 +40,11 @@ public final class Prefs {
     /** capture / virtual display resolution in percent of the screen */
     public int renderScalePercent() { return clamp(sp.getInt("renderScale", 100), 50, 100); }
     public boolean adaptive() { return sp.getBoolean("adaptive", true); }
+    /** AMD FSR 1 upscaling of frames captured below the screen resolution. */
+    public boolean fsr() { return sp.getBoolean("fsr", false); }
+    /** FSR RCAS sharpening strength, 0 .. 100 %. */
+    public int sharpnessPercent() { return clamp(sp.getInt("sharpness", 80), 0, 100); }
+    public float sharpness() { return sharpnessPercent() / 100f; }
     /** NativeEngine.PROCESSOR_*: GPU, CPU + GPU or CPU frame generation. */
     public int processor() { return clamp(sp.getInt("processor", NativeEngine.PROCESSOR_GPU), 0, 2); }
     /** Ease off automatically (and run the GPU at low priority) when the game loses frames. */
@@ -49,6 +54,8 @@ public final class Prefs {
     public boolean showHud() { return sp.getBoolean("hud", true); }
     public int orientation() { return clamp(sp.getInt("orientation", ORIENT_LANDSCAPE), 0, 2); }
     public boolean restartApp() { return sp.getBoolean("restartApp", true); }
+    /** Shizuku mode: mouse clicks reach the game as touches (right click = back). */
+    public boolean mouseAsTouch() { return sp.getBoolean("mouseAsTouch", true); }
     public String targetPackage() { return sp.getString("targetPackage", ""); }
     public String targetActivity() { return sp.getString("targetActivity", ""); }
     public String targetLabel() { return sp.getString("targetLabel", ""); }
@@ -82,21 +89,24 @@ public final class Prefs {
     public static final int PRESET_BATTERY = 4;
     public static final int PRESET_HEAVY = 5;
     public static final int PRESET_QUEST = 6;
+    public static final int PRESET_DEX = 7;      // Galaxy S25 + active cooler + DeX 1080p 120 Hz
     public static final String[] PRESET_NAMES = {
         "Snapdragon 8 Elite", "Balanced", "Max smoothness", "Best quality", "Battery saver",
-        "GPU-heavy games", "Meta Quest 3 / 3S"};
+        "GPU-heavy games", "Meta Quest 3 / 3S", "S25 + cooler · DeX 1080p 120 Hz"};
     public static final String[] PRESET_DETAILS = {
-        "Tuned for Galaxy S25: 65% resolution, LSFG performance, flow 50%, 2x",
-        "80% resolution, LSFG performance, flow 60%, 2x",
-        "75% resolution, flow 50%, 3x (adaptive keeps it within the display rate)",
+        "Tuned for Galaxy S25: 65% resolution + FSR, LSFG performance, flow 50%, 2x",
+        "80% resolution + FSR, LSFG performance, flow 60%, 2x",
+        "75% resolution + FSR, flow 50%, 3x (adaptive keeps it within the display rate)",
         "Full resolution, LSFG quality, flow 75%, 2x - needs a lot of GPU headroom",
-        "50% resolution, flow 35%, 2x - coolest and longest battery",
-        "For shaders and other GPU-bound games: CPU + GPU processor, 70% resolution, 2x",
-        "Flat games in a Quest panel: full panel resolution, LSFG performance, flow 50%, 2x"};
+        "50% resolution + FSR, flow 35%, 2x - coolest and longest battery",
+        "For shaders and other GPU-bound games: CPU + GPU processor, 70% resolution + FSR, 2x",
+        "Flat games in a Quest panel: full panel resolution, LSFG performance, flow 50%, 2x",
+        "Galaxy S25 with a RedMagic-style active cooler on a 1080p 120 Hz DeX monitor: the game "
+            + "renders at 720p (67%), FSR brings it to 1080p, LSFG performance 2x towards 120 fps"};
 
-    /** Presets offered on this device type (the phone chip preset makes no sense on Quest). */
+    /** Presets offered on this device type (the phone chip presets make no sense on Quest). */
     public static boolean presetVisible(int preset) {
-        if (BuildConfig.QUEST) return preset != PRESET_ELITE;
+        if (BuildConfig.QUEST) return preset != PRESET_ELITE && preset != PRESET_DEX;
         return preset != PRESET_QUEST;
     }
 
@@ -119,6 +129,9 @@ public final class Prefs {
         boolean perf;
         switch (preset) {
             case PRESET_ELITE: scale = 65; flow = 50; mult = 2; perf = true; quality = 1; break;
+            // the cooler sustains the S25's GPU clocks, so the flow can stay at 60% while the game
+            // renders at 720p for a 1080p monitor
+            case PRESET_DEX: scale = 67; flow = 60; mult = 2; perf = true; quality = 1; break;
             case PRESET_SMOOTH: scale = 75; flow = 50; mult = 3; perf = true; quality = 1; break;
             case PRESET_QUALITY: scale = 100; flow = 75; mult = 2; perf = false; quality = 2; break;
             case PRESET_BATTERY: scale = 50; flow = 35; mult = 2; perf = true; quality = 0; break;
@@ -127,7 +140,9 @@ public final class Prefs {
             default: preset = PRESET_BALANCED; scale = 80; flow = 60; mult = 2; perf = true; quality = 1; break;
         }
         int processor = preset == PRESET_HEAVY ? NativeEngine.PROCESSOR_HYBRID : NativeEngine.PROCESSOR_GPU;
-        sp.edit().putInt("preset", preset).putInt("renderScale", scale).putInt("lsfgFlow", flow)
+        // FSR only does something below 100 %; there it is sharper than bilinear for little GPU time
+        sp.edit().putBoolean("fsr", scale < 100).putInt("sharpness", 80)
+                .putInt("preset", preset).putInt("renderScale", scale).putInt("lsfgFlow", flow)
                 .putInt("processor", processor).putBoolean("protectGame", true)
                 .putInt("multiplier", mult).putBoolean("lsfgPerf", perf).putInt("builtinQuality", quality)
                 .putInt("backend", NativeEngine.BACKEND_AUTO).putBoolean("adaptive", true)

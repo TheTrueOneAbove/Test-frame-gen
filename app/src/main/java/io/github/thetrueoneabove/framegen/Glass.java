@@ -38,6 +38,17 @@ import android.view.animation.PathInterpolator;
 final class Glass {
     private Glass() {}
 
+    /** Hover feedback: on with a pointer (FrameGen VR's ray / hands, a DeX mouse). Main thread. */
+    private static boolean pointerUi = BuildConfig.QUEST;
+
+    static void setPointerUi(boolean on) {
+        pointerUi = on;
+    }
+
+    static boolean pointerUi() {
+        return pointerUi;
+    }
+
     /** Material 3 "emphasized" easing curves. */
     static final PathInterpolator EMPHASIZED_DECELERATE = new PathInterpolator(0.05f, 0.7f, 0.1f, 1f);
     static final PathInterpolator EMPHASIZED_ACCELERATE = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
@@ -149,8 +160,8 @@ final class Glass {
     static Drawable tile(Context ctx) {
         android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
         s.addState(new int[] {android.R.attr.state_selected}, new Panel(ctx, 22, Style.ACCENT, false));
-        if (BuildConfig.QUEST) {
-            // VR: a tile the ray / hand points at shows lit glass
+        if (pointerUi) {
+            // VR / DeX: a tile the ray, hand or mouse points at shows lit glass
             s.addState(new int[] {android.R.attr.state_hovered}, new Panel(ctx, 22, Style.CONTROL, false));
         }
         s.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
@@ -210,10 +221,10 @@ final class Glass {
             hoverFill.setColor(style == Style.PRIMARY ? 0x26FFFFFF : 0x1A9BDDFF);
         }
 
-        /** Hover reacts only in FrameGen VR, where the controller ray / hand points at things. */
+        /** Hover reacts only with a pointer: FrameGen VR's ray / hand, or a mouse on DeX. */
         @Override
         public boolean isStateful() {
-            return BuildConfig.QUEST;
+            return pointerUi;
         }
 
         @Override
@@ -463,8 +474,8 @@ final class Glass {
         up.setDuration(260);
         up.setInterpolator(new android.view.animation.OvershootInterpolator(1.6f));
         s.addState(new int[] {android.R.attr.state_pressed}, down);
-        if (BuildConfig.QUEST) {
-            // VR: things lift towards you when the ray / hand points at them
+        if (pointerUi) {
+            // VR / DeX: things lift towards you when the ray, hand or mouse points at them
             AnimatorSet lift = new AnimatorSet();
             lift.playTogether(ObjectAnimator.ofFloat(v, View.SCALE_X, 1.04f),
                     ObjectAnimator.ofFloat(v, View.SCALE_Y, 1.04f));
@@ -481,7 +492,7 @@ final class Glass {
      * not depend on the ripple's hover layer). No-op on phones.
      */
     static void hoverHighlight(View v) {
-        if (!BuildConfig.QUEST) return;
+        if (!pointerUi) return;
         android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
         android.graphics.drawable.GradientDrawable lit = new android.graphics.drawable.GradientDrawable();
         lit.setColor(0x1F9BDDFF);

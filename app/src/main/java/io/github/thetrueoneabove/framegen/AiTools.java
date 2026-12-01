@@ -40,7 +40,7 @@ final class AiTools implements AiClient.Tools {
     }
 
     static final String[] PRESET_IDS = {"snapdragon_8_elite", "balanced", "max_smoothness", "best_quality",
-        "battery_saver", "gpu_heavy_games", "meta_quest"};
+        "battery_saver", "gpu_heavy_games", "meta_quest", "galaxy_s25_dex_120hz"};
     private static final String[] PROCESSORS = {"gpu", "cpu_gpu", "cpu"};
     private static final String[] GENERATORS = {"auto", "lsfg", "builtin"};
     private static final String[] QUALITIES = {"fast", "balanced", "quality"};
@@ -142,6 +142,9 @@ final class AiTools implements AiClient.Tools {
                     .put("generator", enumProp("Frame generator.", GENERATORS))
                     .put("multiplier", intProp("Output frames per real frame.", 2, 6))
                     .put("render_scale_percent", intProp("Capture resolution in % of the screen.", 50, 100))
+                    .put("fsr_upscaling", boolProp("AMD FSR 1 upscaling + sharpening of frames captured below "
+                            + "the screen resolution (DLSS / XeSS are not available on Android)."))
+                    .put("fsr_sharpness_percent", intProp("FSR sharpening strength in %, 0 = off.", 0, 100))
                     .put("lsfg_flow_scale_percent", intProp("LSFG optical flow resolution in %.", 25, 100))
                     .put("lsfg_performance_mode", boolProp("LSFG performance shader set (cheaper)."))
                     .put("fp16", boolProp("Allow FP16 shaders."))
@@ -266,6 +269,8 @@ final class AiTools implements AiClient.Tools {
                 .put("generator", GENERATORS[Prefs.clamp(p.backend(), 0, 2)])
                 .put("multiplier", p.multiplier())
                 .put("render_scale_percent", p.renderScalePercent())
+                .put("fsr_upscaling", p.fsr())
+                .put("fsr_sharpness_percent", p.sharpnessPercent())
                 .put("lsfg_flow_scale_percent", p.lsfgFlowPercent())
                 .put("lsfg_performance_mode", p.lsfgPerformance())
                 .put("fp16", p.allowFp16())
@@ -349,6 +354,8 @@ final class AiTools implements AiClient.Tools {
                 }
                 case "multiplier": err = putRange(p, "multiplier", v, 2, 6, changed, "multiplier %dx"); tuning |= err == null; break;
                 case "render_scale_percent": err = putRange(p, "renderScale", v, 50, 100, changed, "resolution %d%%"); tuning |= err == null; break;
+                case "fsr_upscaling": err = putBool(p, "fsr", v, changed, "FSR upscaling"); tuning |= err == null; break;
+                case "fsr_sharpness_percent": err = putRange(p, "sharpness", v, 0, 100, changed, "FSR sharpness %d%%"); tuning |= err == null; break;
                 case "lsfg_flow_scale_percent": err = putRange(p, "lsfgFlow", v, 25, 100, changed, "flow scale %d%%"); tuning |= err == null; break;
                 case "lsfg_performance_mode": err = putBool(p, "lsfgPerf", v, changed, "LSFG performance mode"); tuning |= err == null; break;
                 case "fp16": err = putBool(p, "fp16", v, changed, "FP16"); tuning |= err == null; break;

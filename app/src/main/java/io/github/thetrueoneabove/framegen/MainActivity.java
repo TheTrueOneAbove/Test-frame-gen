@@ -146,6 +146,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         if (prefs.theme() == Prefs.THEME_AMOLED) setTheme(R.style.AppTheme_Amoled);
         super.onCreate(savedInstanceState);
         boolean presetJustApplied = prefs.applyDefaultPresetOnce();
+        // hover feedback wherever there is a pointer: Quest rays / hands, DeX mouse
+        Glass.setPointerUi(BuildConfig.QUEST || DexSupport.desktop(this));
         ui = new UiKit(this);
         setContentView(R.layout.activity_main);
 
@@ -615,6 +617,21 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                     pushSettings();
                 });
 
+        LinearLayout up = ui.section(p, "Upscaling");
+        ui.toggle(up, "AMD FSR 1", "Upscales frames captured below your screen resolution (EASU) and "
+                + "sharpens them (RCAS). Works on GPU and CPU + GPU processors.", prefs.fsr(),
+                v -> setBool("fsr", v));
+        ui.slider(up, "Sharpness", "FSR's contrast-adaptive sharpening. 0% turns it off.", 0, 100, 5,
+                prefs.sharpnessPercent(), v -> v + "%", v -> {
+                    prefs.putInt("sharpness", v);
+                    customized();
+                    pushSettings();
+                });
+        ui.footnote(p, "Pair FSR with a lower Resolution: in Shizuku mode the game then renders fewer "
+                + "pixels and FSR rebuilds the detail for the screen. DLSS and XeSS can't run on "
+                + "Android (they need NVIDIA / Intel GPUs and their SDKs); FSR 1 is AMD's open upscaler "
+                + "that works on any GPU.");
+
         LinearLayout lsfg = ui.section(p, "LSFG");
         ui.slider(lsfg, "Flow scale", "Resolution of the motion estimation. Lower is faster.", 25, 100, 5,
                 prefs.lsfgFlowPercent(), v -> v + "%", v -> {
@@ -640,12 +657,18 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 prefs.orientation(), v -> prefs.putInt("orientation", v));
         ui.toggle(shz, "Restart the game on launch", "Needed when the game is already open",
                 prefs.restartApp(), v -> prefs.putBool("restartApp", v));
+        if (!BuildConfig.QUEST) {
+            ui.toggle(shz, "Mouse clicks as touch", "Samsung DeX or a Bluetooth mouse: left click and drag "
+                    + "touch the game, right click is back, the wheel scrolls. Turn off for games with "
+                    + "their own mouse support", prefs.mouseAsTouch(), v -> prefs.putBool("mouseAsTouch", v));
+        }
 
         LinearLayout adv = ui.section(p, "Display");
         ui.toggle(adv, "Align to vsync", "Present mid-refresh for even frame pacing",
                 prefs.vsyncAlign(), v -> setBool("vsync", v));
         ui.toggle(adv, "Swapchain pre-rotation", "Turn off if the picture appears rotated",
                 prefs.preRotate(), v -> setBool("preRotate", v));
+        if (!BuildConfig.QUEST) buildMonitors(p);
 
         LinearLayout look = ui.section(p, "Appearance");
         ui.segmented(look, "Theme", new String[] {"Liquid glass", "AMOLED black"}, prefs.theme(), v -> {
@@ -1128,6 +1151,45 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 + "level 4 and 5 make the headset warmer and drain the battery faster.");
     }
 
+    /** Samsung DeX / external monitors: modes Android offers and a Shizuku refresh request. */
+    private void buildMonitors(LinearLayout p) {
+        LinearLayout mon = ui.section(p, "Monitor · Samsung DeX");
+        java.util.List<android.view.Display> ext = DexSupport.externalDisplays(this);
+        if (ext.isEmpty()) {
+            ui.paragraph(mon, "Connect a monitor with Samsung DeX to see its refresh rates here. On DeX, "
+                    + "FrameGen opens the game in a resizable window, renders it for the monitor's "
+                    + "resolution and takes mouse and keyboard input (Shizuku mode).");
+            return;
+        }
+        boolean dex = DexSupport.isDexMode(this);
+        for (android.view.Display d : ext) {
+            final int id = d.getDisplayId();
+            UiKit.Row r = ui.row(mon, 0, d.getName() + (dex ? " · DeX" : ""), DexSupport.describe(d), null);
+            LinearLayout buttons = ui.buttonRow(mon);
+            ui.addButton(buttons, ui.button("Request max refresh rate", true, v -> monitorCall(id, r, true)));
+            ui.addButton(buttons, ui.button("Reset", false, v -> monitorCall(id, r, false)));
+        }
+        ui.footnote(p, "Uses Shizuku to ask Android for the monitor's fastest mode. One UI's DeX may still "
+                + "keep an external monitor at 60 Hz - no app without root can override that. Frame "
+                + "generation fills every refresh the monitor accepts, and adaptive pacing never sends "
+                + "more frames than it shows.");
+    }
+
+    private void monitorCall(int displayId, UiKit.Row row, boolean request) {
+        if (!ShizukuHelper.granted()) {
+            snackWithSetup("Shizuku isn't ready");
+            return;
+        }
+        snack(request ? "Asking Android for the fastest mode…" : "Removing the request…");
+        ShizukuOneShot.run(this, s -> request ? DexSupport.requestMaxRefresh(this, s, displayId)
+                : DexSupport.resetRefresh(s, displayId), msg -> {
+            android.view.Display d = getSystemService(android.hardware.display.DisplayManager.class)
+                    .getDisplay(displayId);
+            if (d != null) row.subtitle.setText(DexSupport.describe(d));
+            snack(msg);
+        });
+    }
+
     private void vrChanged(AppLibrary.App app, VrProfile prof) {
         prof.sanitize();
         vrBoost().save(app.pkg, prof);
@@ -1298,6 +1360,20 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         return s;
     }
 
+    /**
+     * DeX / monitor: open the game window on this display, as large as the display, rather than
+     * in a small default freeform window. Null (= defaults) on phones.
+     */
+    private Bundle sessionLaunchOptions() {
+        android.view.Display display = DexSupport.displayOf(this);
+        if (display == null || !DexSupport.desktop(this)) return null;
+        android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
+        o.setLaunchDisplayId(display.getDisplayId());
+        android.graphics.Rect bounds = getWindowManager().getMaximumWindowMetrics().getBounds();
+        o.setLaunchBounds(bounds);
+        return o.toBundle();
+    }
+
     private void snack(String msg) {
         styled(msg).show();
     }
@@ -1399,7 +1475,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 snackWithSetup("Shizuku isn't ready");
                 return;
             }
-            startActivity(new Intent(this, VirtualDisplayActivity.class));
+            startActivity(new Intent(this, VirtualDisplayActivity.class), sessionLaunchOptions());
             return;
         }
         if (!FgAccessibilityService.isEnabled(this) && !Settings.canDrawOverlays(this)) {
