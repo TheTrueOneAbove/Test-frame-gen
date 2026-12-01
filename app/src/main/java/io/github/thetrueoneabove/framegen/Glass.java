@@ -53,6 +53,16 @@ final class Glass {
     static final PathInterpolator EMPHASIZED_DECELERATE = new PathInterpolator(0.05f, 0.7f, 0.1f, 1f);
     static final PathInterpolator EMPHASIZED_ACCELERATE = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
     static final PathInterpolator STANDARD = new PathInterpolator(0.2f, 0f, 0f, 1f);
+    /** Material 3 "emphasized": quick start, long gentle settle (for things that move far). */
+    static final PathInterpolator EMPHASIZED = emphasized();
+
+    private static PathInterpolator emphasized() {
+        android.graphics.Path p = new android.graphics.Path();
+        p.moveTo(0f, 0f);
+        p.cubicTo(0.05f, 0f, 0.133333f, 0.06f, 0.166666f, 0.4f);
+        p.cubicTo(0.208333f, 0.82f, 0.25f, 1f, 1f, 1f);
+        return new PathInterpolator(p);
+    }
 
     static boolean amoled(Context ctx) {
         return new Prefs(ctx).theme() == Prefs.THEME_AMOLED;
@@ -547,8 +557,16 @@ final class Glass {
         private float time = 17f;
         private float unit = -1;
 
+        private final android.os.PowerManager power;
+
+        /** Battery saver: a still background (the same picture, no per-frame redraws). */
+        private boolean powerSave() {
+            return power != null && power.isPowerSaveMode();
+        }
+
         LiquidBackground(Context ctx) {
             amoled = amoled(ctx);
+            power = ctx.getSystemService(android.os.PowerManager.class);
             blob.setBlendMode(BlendMode.SCREEN);
             Prefs p = new Prefs(ctx);
             setPalette(p.backgroundStyle() == Prefs.BG_CUSTOM ? p.backgroundColor() : 0);
@@ -625,22 +643,34 @@ final class Glass {
             }
         }
 
+        /**
+         * The colour fields move about 1 px per 33 ms, so 30 updates a second look exactly as
+         * smooth as the display rate while every glass layer re-renders 2-4x less often (on a
+         * 120 Hz phone: a quarter of the GPU work and battery of drawing every vsync).
+         */
+        private static final long FRAME_NANOS = 33_000_000L;
+        private long lastDrawNanos;
+
         @Override
         public void doFrame(long frameTimeNanos) {
             if (!running) return;
             if (startNanos == 0) startNanos = frameTimeNanos;
-            // half speed in the headset: large moving colour fields are tiring in VR
-            time = baseTime + (frameTimeNanos - startNanos) / 1e9f * (BuildConfig.QUEST ? 0.5f : 1f);
-            invalidateSelf();
+            if (frameTimeNanos - lastDrawNanos >= FRAME_NANOS - 2_000_000L) {
+                lastDrawNanos = frameTimeNanos;
+                // half speed in the headset: large moving colour fields are tiring in VR
+                time = baseTime + (frameTimeNanos - startNanos) / 1e9f * (BuildConfig.QUEST ? 0.5f : 1f);
+                invalidateSelf();
+            }
             Choreographer.getInstance().postFrameCallback(this);
         }
 
         @Override
         public void start() {
-            if (amoled || running || reduceMotion()) return;
+            if (amoled || running || reduceMotion() || powerSave()) return;
             running = true;
             baseTime = time; // continue where it paused
             startNanos = 0;
+            lastDrawNanos = 0;
             Choreographer.getInstance().postFrameCallback(this);
         }
 

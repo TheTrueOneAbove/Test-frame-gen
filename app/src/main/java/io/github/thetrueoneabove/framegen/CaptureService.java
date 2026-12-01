@@ -83,6 +83,12 @@ public final class CaptureService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if ((ACTION_TOGGLE_BYPASS.equals(action) || ACTION_APPLY.equals(action)) && !running) {
+            // a notification action or settings push that arrived after the session ended:
+            // don't leave an idle started service (and a stale notification) behind
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         if (ACTION_TOGGLE_BYPASS.equals(action)) {
             bypass = !bypass;
             if (engine != null) engine.applySettings(prefs, bypass);
@@ -171,6 +177,10 @@ public final class CaptureService extends Service {
         int[] size = captureSize(width, height);
         virtualDisplay.setSurface(null);
         Surface input = engine.createInput(size[0], size[1]);
+        if (input == null) {
+            fail("Could not resize the capture surface");
+            return;
+        }
         virtualDisplay.resize(size[0], size[1], scaledDpi());
         virtualDisplay.setSurface(input);
         Log.i(TAG, "capture resized to " + size[0] + "x" + size[1]);

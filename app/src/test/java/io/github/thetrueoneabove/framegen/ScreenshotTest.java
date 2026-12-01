@@ -19,7 +19,6 @@ import android.view.PixelCopy;
 import android.view.View;
 import android.widget.TextView;
 
-import com.google.android.material.navigationrail.NavigationRailView;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -148,11 +147,10 @@ public class ScreenshotTest {
 
     private void capturePages(String prefix, int theme) throws Exception {
         MainActivity act = start(theme);
-        NavigationRailView rail = act.findViewById(R.id.nav_rail);
         int[] pages = {R.id.nav_library, R.id.nav_generator, R.id.nav_lsfg, R.id.nav_setup, R.id.nav_about};
         String[] names = {"library", "tuning", "lsfg", "setup", "about"};
         for (int i = 0; i < pages.length; i++) {
-            rail.setSelectedItemId(pages[i]);
+            act.findViewById(pages[i]).performClick();
             settle();
             shoot(act, prefix + "_" + names[i]);
         }
@@ -218,8 +216,7 @@ public class ScreenshotTest {
         MainActivity act = start(Prefs.THEME_GLASS);
         // after start(): its setup applies a preset, which resets the processor
         new Prefs(RuntimeEnvironment.getApplication()).putInt("processor", NativeEngine.PROCESSOR_HYBRID);
-        NavigationRailView rail = act.findViewById(R.id.nav_rail);
-        rail.setSelectedItemId(R.id.nav_generator);
+        act.findViewById(R.id.nav_generator).performClick();
         settle();
         TextView label = findText(act.findViewById(R.id.page_container), "Processor");
         View p = label;
@@ -230,14 +227,31 @@ public class ScreenshotTest {
         new Prefs(RuntimeEnvironment.getApplication()).putInt("processor", NativeEngine.PROCESSOR_GPU);
     }
 
+    /** Portrait dock: the launch bar expanded to show mode and multiplier. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
+    public void launchDockExpanded() throws Exception {
+        MainActivity act = start(Prefs.THEME_GLASS);
+        View options = act.findViewById(R.id.launch_options);
+        org.junit.Assert.assertEquals(View.GONE, options.getVisibility());
+        act.findViewById(R.id.launch_expand).performClick();
+        settle();
+        Thread.sleep(500);
+        settle();
+        org.junit.Assert.assertEquals(View.VISIBLE, options.getVisibility());
+        shoot(act, "portrait_dock_expanded");
+        act.findViewById(R.id.launch_expand).performClick();
+        settle();
+        org.junit.Assert.assertEquals(View.GONE, options.getVisibility());
+    }
+
     /** FSR upscaling controls, and the DeX monitor section with a connected 1080p monitor. */
     @Test
     @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
     public void upscalingAndMonitor() throws Exception {
         int monitor = org.robolectric.shadows.ShadowDisplayManager.addDisplay("w1920dp-h1080dp-mdpi");
         MainActivity act = start(Prefs.THEME_GLASS);
-        NavigationRailView rail = act.findViewById(R.id.nav_rail);
-        rail.setSelectedItemId(R.id.nav_generator);
+        act.findViewById(R.id.nav_generator).performClick();
         settle();
         for (String section : new String[] {"Upscaling", "Monitor · Samsung DeX"}) {
             TextView label = findText(act.findViewById(R.id.page_container), section);
@@ -257,8 +271,7 @@ public class ScreenshotTest {
         new Prefs(RuntimeEnvironment.getApplication()).setBackground(Prefs.BG_CUSTOM, 0xFFE11D48);
         MainActivity act = start(Prefs.THEME_GLASS);
         shoot(act, "custom_bg_library");
-        NavigationRailView rail = act.findViewById(R.id.nav_rail);
-        rail.setSelectedItemId(R.id.nav_generator);
+        act.findViewById(R.id.nav_generator).performClick();
         settle();
         android.view.ViewGroup container = act.findViewById(R.id.page_container);
         for (int i = 0; i < container.getChildCount(); i++) {

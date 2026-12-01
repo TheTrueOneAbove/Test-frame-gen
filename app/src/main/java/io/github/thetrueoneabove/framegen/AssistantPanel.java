@@ -945,15 +945,39 @@ final class AssistantPanel implements AiSession.Listener {
         }
         scrim.setAlpha(0f);
         scrim.animate().alpha(1f).setDuration(220).setInterpolator(Glass.STANDARD).start();
-        sheet.setPivotX(0);
-        sheet.post(() -> sheet.setPivotY(sheet.getHeight()));
-        sheet.setPivotY(ui.px(800));
         sheet.setAlpha(0f);
-        sheet.setScaleX(0.92f);
-        sheet.setScaleY(0.92f);
-        sheet.setTranslationY(ui.px(24));
-        sheet.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(380)
-                .setInterpolator(Glass.EMPHASIZED_DECELERATE).start();
+        // grow out of the button that opened it (bottom-left orb in landscape, header in portrait)
+        sheet.post(() -> {
+            if (!open) return;
+            float[] p = pivot();
+            sheet.setPivotX(p[0]);
+            sheet.setPivotY(p[1]);
+            sheet.setScaleX(0.9f);
+            sheet.setScaleY(0.9f);
+            sheet.setTranslationY(ui.px(p[1] < sheet.getHeight() / 2f ? -20 : 20));
+            sheet.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(420)
+                    .setInterpolator(Glass.EMPHASIZED_DECELERATE).start();
+        });
+    }
+
+    private View anchor;
+
+    /** The button that opens the assistant: the sheet grows from and shrinks into it. */
+    void setAnchor(View v) {
+        anchor = v;
+    }
+
+    /** Anchor centre in the sheet's own coordinates (bottom-left corner without an anchor). */
+    private float[] pivot() {
+        float w = sheet.getWidth(), h = sheet.getHeight();
+        if (anchor == null || !anchor.isShown()) return new float[] {0f, h};
+        int[] a = new int[2], b = new int[2];
+        anchor.getLocationInWindow(a);
+        sheet.getLocationInWindow(b);
+        // getLocationInWindow includes the current translation; undo it
+        float x = a[0] + anchor.getWidth() / 2f - (b[0] - sheet.getTranslationX());
+        float y = a[1] + anchor.getHeight() / 2f - (b[1] - sheet.getTranslationY());
+        return new float[] {Math.max(0f, Math.min(w, x)), Math.max(0f, Math.min(h, y))};
     }
 
     void close() {
@@ -965,8 +989,11 @@ final class AssistantPanel implements AiSession.Listener {
             return;
         }
         scrim.animate().alpha(0f).setDuration(200).setInterpolator(Glass.STANDARD).start();
-        sheet.setPivotY(sheet.getHeight());
-        sheet.animate().alpha(0f).scaleX(0.95f).scaleY(0.95f).translationY(ui.px(16)).setDuration(200)
+        float[] p = pivot();
+        sheet.setPivotX(p[0]);
+        sheet.setPivotY(p[1]);
+        sheet.animate().alpha(0f).scaleX(0.93f).scaleY(0.93f)
+                .translationY(ui.px(p[1] < sheet.getHeight() / 2f ? -14 : 14)).setDuration(220)
                 .setInterpolator(Glass.EMPHASIZED_ACCELERATE)
                 .withEndAction(() -> {
                     if (!open) overlay.setVisibility(View.GONE);

@@ -5,4 +5,6 @@
     <!-- launch panel labels (only in the landscape layout) -->
     <item name="label_mode" type="id" />
     <item name="label_multiplier" type="id" />
+    <!-- the mode choice (a GlassSegmented made in code) -->
+    <item name="mode_group" type="id" />
 </resources>

@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.thetrueoneabove.framegen"
         minSdk = 34
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.6.0"
+        versionCode = 9
+        versionName = "1.6.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -37,8 +37,8 @@ android {
         create("quest") {
             dimension = "device"
             applicationIdSuffix = ".vr"
-            versionCode = 3
-            versionName = "1.2.0"
+            versionCode = 4
+            versionName = "1.2.1"
             buildConfigField("boolean", "QUEST", "true")
         }
     }
@@ -87,6 +87,8 @@ dependencies {
     implementation("com.google.android.material:material:1.14.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
+    implementation("androidx.dynamicanimation:dynamicanimation:1.1.0")
+    implementation("androidx.transition:transition:1.5.0")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
 

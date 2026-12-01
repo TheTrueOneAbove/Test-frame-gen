@@ -243,7 +243,16 @@ final class AppLibrary {
         @Override
         public void onBindViewHolder(@NonNull Holder h, int position, @NonNull List<Object> payloads) {
             if (payloads.contains(SELECTION)) {
-                h.itemView.setSelected(shown.get(position).pkg.equals(selected));
+                boolean sel = shown.get(position).pkg.equals(selected);
+                h.itemView.setSelected(sel);
+                if (sel && !Glass.reduceMotion()) {
+                    // the chosen game's icon springs up inside its lit tile
+                    h.icon.animate().cancel();
+                    h.icon.setScaleX(0.84f);
+                    h.icon.setScaleY(0.84f);
+                    h.icon.animate().scaleX(1f).scaleY(1f).setDuration(460)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
+                }
                 return;
             }
             onBindViewHolder(h, position);
