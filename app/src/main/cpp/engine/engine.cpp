@@ -202,8 +202,8 @@ ANativeWindow* Engine::createInput(int32_t width, int32_t height, std::string& e
         }
         cpuW_ = cpuH_ = 0; // re-setup the CPU path for the new size
         uint64_t usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
-        if (processor == Processor::Hybrid)
-            usage |= AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
+        if (processor == Processor::Hybrid || processor == Processor::LsfgCpu)
+            usage |= AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN; // the CPU reads the frames for its motion search
         else if (processor == Processor::Cpu)
             usage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
         const bool ok = reader_.create(width, height, usage, [this] {
@@ -613,6 +613,31 @@ bool Engine::ensureBuiltin(uint32_t width, uint32_t height, const Config& cfg, s
 bool Engine::ensureBackend(uint32_t width, uint32_t height) {
     const Config& cfg = effective_;
     std::string err;
+    if (sessionProcessor_ == Processor::LsfgCpu) {
+        // LSFG while the game has GPU headroom; once "protect game FPS" steps in
+        // (effective backend Built-in), the CPU takes over the motion search
+        const bool haveShaders = fileExists(filesDir_ + kShaderCacheName);
+        if (haveShaders && cfg.backend != Backend::Builtin && !lsfgFailed_) {
+            if (ensureLsfg(width, height, cfg, err)) {
+                activeBackend_ = 1;
+                return true;
+            }
+            lsfgFailed_ = true;
+            lsfgError_ = err;
+            LOGE("LSFG unavailable: %s", err.c_str());
+        }
+        if (ensureHybrid(width, height, err)) {
+            activeBackend_ = 3;
+            const std::string why = !haveShaders ? " (import Lossless.dll for LSFG)"
+                                    : lsfgFailed_ ? " (LSFG unavailable: " + lsfgError_ + ")"
+                                                  : " (LSFG paused: the game needs the GPU)";
+            setStatus("CPU + GPU x" + std::to_string(cfg.multiplier) + why);
+            return true;
+        }
+        activeBackend_ = 0;
+        setStatus("CPU + GPU unavailable: " + err);
+        return false;
+    }
     if (sessionProcessor_ == Processor::Hybrid) {
         if (ensureHybrid(width, height, err)) {
             activeBackend_ = 3;
@@ -758,11 +783,17 @@ void Engine::processFrame() {
                 const cpu::Field& f = motion_.field();
                 auto* out = static_cast<uint16_t*>(hybrid_.mapped[slotIndex]);
                 const float inv = 1.0F / static_cast<float>(f.cell); // grid texels
+                // scene change: the same rule as the GPU path (scene.comp)
+                size_t bad = 0;
+                for (float c : f.cost) bad += c > 0.06F ? 1 : 0;
+                const float share = f.cost.empty() ? 0.0F : static_cast<float>(bad) / static_cast<float>(f.cost.size());
+                const float x = std::clamp((share - 0.35F) / (0.6F - 0.35F), 0.0F, 1.0F);
+                const uint16_t conf = cpu::toHalf(1.0F - x * x * (3.0F - 2.0F * x));
                 for (size_t k = 0; k < f.dx.size(); k++) {
                     out[k * 4 + 0] = cpu::toHalf(f.dx[k] * inv);
                     out[k * 4 + 1] = cpu::toHalf(f.dy[k] * inv);
                     out[k * 4 + 2] = cpu::toHalf(f.cost[k]);
-                    out[k * 4 + 3] = 0;
+                    out[k * 4 + 3] = conf;
                 }
                 hybridFlow = true;
             }
@@ -1223,6 +1254,8 @@ void Engine::updateEffective() {
         eff.lsfgFlowScale = 0.25F;
         eff.multiplier = std::min(eff.multiplier, 2);
     }
+    if (l >= 1 && sessionProcessor_ == Processor::LsfgCpu)
+        eff.backend = Backend::Builtin; // first step: the CPU takes over the motion search
     if (l >= 3) { // the built-in generator is much cheaper than LSFG; plain bilinear scaling
         eff.backend = Backend::Builtin;
         eff.fsr = false;
@@ -1234,7 +1267,7 @@ void Engine::updateEffective() {
     const bool rebuild = eff.backend != o.backend || eff.multiplier != o.multiplier ||
                          eff.lsfgFlowScale != o.lsfgFlowScale || eff.lsfgPerformance != o.lsfgPerformance ||
                          eff.allowFp16 != o.allowFp16 || eff.builtinFlowScale != o.builtinFlowScale;
-    if (rebuild && sessionProcessor_ == Processor::Gpu) {
+    if (rebuild && (sessionProcessor_ == Processor::Gpu || sessionProcessor_ == Processor::LsfgCpu)) {
         destroyBackends();
         lsfgGenTarget_ = 0;
         genCandidate_ = 0;

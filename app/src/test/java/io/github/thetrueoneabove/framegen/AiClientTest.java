@@ -432,10 +432,14 @@ public class AiClientTest {
         assertTrue(tools.run("update_settings", new JSONObject().put("processor", "npu")).error);
         r = tools.run("apply_preset", new JSONObject().put("preset", "gpu_heavy_games"));
         assertEquals(Prefs.PRESET_HEAVY, host.prefs.preset());
-        assertEquals(NativeEngine.PROCESSOR_HYBRID, host.prefs.processor());
+        assertEquals(NativeEngine.PROCESSOR_LSFG_CPU, host.prefs.processor());
         assertTrue(host.prefs.protectGame());
         JSONObject st = new JSONObject(tools.run("get_status", new JSONObject()).json).getJSONObject("settings");
-        assertEquals("cpu_gpu", st.getString("processor"));
+        assertEquals("lsfg_cpu", st.getString("processor"));
+        tools.run("update_settings", new JSONObject().put("processor", "cpu_gpu"));
+        assertEquals(NativeEngine.PROCESSOR_HYBRID, host.prefs.processor());
+        tools.run("update_settings", new JSONObject().put("processor", "lsfg_cpu"));
+        assertEquals(NativeEngine.PROCESSOR_LSFG_CPU, host.prefs.processor());
         tools.run("apply_preset", new JSONObject().put("preset", "balanced"));
         assertEquals(NativeEngine.PROCESSOR_GPU, host.prefs.processor());
 

@@ -1,0 +1,39 @@
+#version 450
+// Scene-change detector: one workgroup reads the matching cost of the final
+// motion field. When most of the frame found no good match (a cut, a flash, a
+// menu opening), motion compensation can only produce a ghost, so the warp
+// shows the nearer real frame instead. The confidence (1 = trust the motion,
+// 0 = scene change) is written into .w of every flow texel.
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0, rgba16f) uniform image2D uFlow;
+layout(push_constant) uniform PC {
+    ivec2 size;
+    float badCost;   // normalised cost above which a texel found no real match
+    float lo;        // share of such texels where confidence starts to drop
+    float hi;        // share where it reaches 0
+} pc;
+
+shared float sBad[256];
+
+void main() {
+    uint id = gl_LocalInvocationID.x;
+    int n = pc.size.x * pc.size.y;
+    float bad = 0.0;
+    for (int i = int(id); i < n; i += 256) {
+        ivec2 p = ivec2(i % pc.size.x, i / pc.size.x);
+        if (imageLoad(uFlow, p).w > pc.badCost) bad += 1.0; // normalised cost (search.comp)
+    }
+    sBad[id] = bad;
+    barrier();
+    for (uint s = 128u; s > 0u; s >>= 1) {
+        if (id < s) sBad[id] += sBad[id + s];
+        barrier();
+    }
+    float share = sBad[0] / float(max(n, 1));
+    float conf = 1.0 - smoothstep(pc.lo, pc.hi, share);
+    for (int i = int(id); i < n; i += 256) {
+        ivec2 p = ivec2(i % pc.size.x, i / pc.size.x);
+        vec4 f = imageLoad(uFlow, p);
+        imageStore(uFlow, p, vec4(f.xyz, conf));
+    }
+}

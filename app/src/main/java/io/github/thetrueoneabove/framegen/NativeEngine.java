@@ -70,6 +70,8 @@ public final class NativeEngine {
     public static final int PROCESSOR_GPU = 0;
     public static final int PROCESSOR_HYBRID = 1;
     public static final int PROCESSOR_CPU = 2;
+    /** LSFG on the GPU; when the game needs the GPU, the CPU finds the motion (as CPU + GPU). */
+    public static final int PROCESSOR_LSFG_CPU = 3;
 
     /**
      * realFps, outputFps, processMs, backend (1 LSFG, 2 built-in, 3 CPU + GPU, 4 CPU),

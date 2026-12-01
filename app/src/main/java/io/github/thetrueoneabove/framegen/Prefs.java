@@ -45,8 +45,8 @@ public final class Prefs {
     /** FSR RCAS sharpening strength, 0 .. 100 %. */
     public int sharpnessPercent() { return clamp(sp.getInt("sharpness", 80), 0, 100); }
     public float sharpness() { return sharpnessPercent() / 100f; }
-    /** NativeEngine.PROCESSOR_*: GPU, CPU + GPU or CPU frame generation. */
-    public int processor() { return clamp(sp.getInt("processor", NativeEngine.PROCESSOR_GPU), 0, 2); }
+    /** NativeEngine.PROCESSOR_*: GPU, CPU + GPU, CPU or LSFG + CPU frame generation. */
+    public int processor() { return clamp(sp.getInt("processor", NativeEngine.PROCESSOR_GPU), 0, 3); }
     /** Ease off automatically (and run the GPU at low priority) when the game loses frames. */
     public boolean protectGame() { return sp.getBoolean("protectGame", true); }
     public boolean vsyncAlign() { return sp.getBoolean("vsync", true); }
@@ -99,7 +99,7 @@ public final class Prefs {
         "75% resolution + FSR, flow 50%, 3x (adaptive keeps it within the display rate)",
         "Full resolution, LSFG quality, flow 75%, 2x - needs a lot of GPU headroom",
         "50% resolution + FSR, flow 35%, 2x - coolest and longest battery",
-        "For shaders and other GPU-bound games: CPU + GPU processor, 70% resolution + FSR, 2x",
+        "For shaders and other GPU-bound games: LSFG + CPU processor, 70% resolution + FSR, 2x",
         "Flat games in a Quest panel: full panel resolution, LSFG performance, flow 50%, 2x",
         "Galaxy S25 with a RedMagic-style active cooler on a 1080p 120 Hz DeX monitor: the game "
             + "renders at 720p (67%), FSR brings it to 1080p, LSFG performance 2x towards 120 fps"};
@@ -139,7 +139,8 @@ public final class Prefs {
             case PRESET_QUEST: scale = 100; flow = 50; mult = 2; perf = true; quality = 1; break;
             default: preset = PRESET_BALANCED; scale = 80; flow = 60; mult = 2; perf = true; quality = 1; break;
         }
-        int processor = preset == PRESET_HEAVY ? NativeEngine.PROCESSOR_HYBRID : NativeEngine.PROCESSOR_GPU;
+        // GPU-heavy games: LSFG while there is headroom, the CPU takes over when the game needs the GPU
+        int processor = preset == PRESET_HEAVY ? NativeEngine.PROCESSOR_LSFG_CPU : NativeEngine.PROCESSOR_GPU;
         // FSR only does something below 100 %; there it is sharper than bilinear for little GPU time
         sp.edit().putBoolean("fsr", scale < 100).putInt("sharpness", 80)
                 .putInt("preset", preset).putInt("renderScale", scale).putInt("lsfgFlow", flow)

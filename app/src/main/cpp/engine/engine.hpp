@@ -35,6 +35,9 @@ enum class Processor : int32_t {
     Gpu = 0,    ///< everything on the GPU (LSFG or built-in)
     Hybrid = 1, ///< CPU motion estimation, GPU only draws the frames
     Cpu = 2,    ///< everything on the CPU; FrameGen uses no GPU time
+    /// LSFG on the GPU while the game has headroom; when the game needs the GPU
+    /// (protect game FPS), the CPU finds the motion instead (as Hybrid)
+    LsfgCpu = 3,
 };
 
 struct Config {

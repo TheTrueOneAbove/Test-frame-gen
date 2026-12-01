@@ -34,6 +34,7 @@ jobs:
             [1.5.0]=3e2e6ee93f6bffcd31637c717c52edd40f6b59fd
             [1.5.1]=1fdbb9bc0a21a943723099b83dd85aef26b2b660
             [1.6.0]=2bd7d4e027c0b3755200df6bc3ae00d066920247
+            [1.6.1]=8bb83597b11a45b1b3776fb8ccd13f077bdd2c9a
           )
           existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | .tag_name, .assets[].name')
           latest=$(ls release/FrameGen-v*.apk | sed -E 's/.*FrameGen-v(.*)\.apk/\1/' | sort -V | tail -1)

@@ -47,6 +47,13 @@ public:
     [[nodiscard]] const GpuImage& finalFlow(int cur) const { return final_[cur & 1]; }
     [[nodiscard]] uint32_t width() const { return width_; }
     [[nodiscard]] uint32_t height() const { return height_; }
+    /// scene-change detector tuning (see scene.comp): a texel found no real match when
+    /// its normalised cost exceeds sceneBadCost; ordinary motion (also fast pans,
+    /// flicker, grain) leaves 4-11 % of the texels above 0.5, a cut about half
+    float sceneBadCost = 0.5F;
+    float sceneLo = 0.22F;
+    float sceneHi = 0.40F;
+
     [[nodiscard]] VkExtent2D flowExtent() const { return levels_.empty() ? VkExtent2D{} : levels_[0]; }
 
 private:
@@ -70,7 +77,7 @@ private:
     std::vector<VkExtent2D> levels_;
 
     VkSampler sampler_ = VK_NULL_HANDLE;
-    Pipe luma_, down_, search_, smooth_;
+    Pipe luma_, down_, search_, smooth_, scene_;
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
 
     std::array<GpuImage, 2> history_{};                                  // RGBA8 frames
@@ -83,6 +90,7 @@ private:
     std::array<std::array<VkDescriptorSet, kMaxLevels>, 2> downSet_{};
     std::array<std::array<VkDescriptorSet, kMaxLevels>, 2> searchSet_{};
     std::array<VkDescriptorSet, 2> smoothSet_{};
+    std::array<VkDescriptorSet, 2> sceneSet_{};
 };
 
 } // namespace fg

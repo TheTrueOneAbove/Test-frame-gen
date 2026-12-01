@@ -103,7 +103,7 @@ JNI_FN(void, nativeSetConfig)(JNIEnv*, jclass, jlong h, jint backend, jint multi
     c.preRotate = preRotate == JNI_TRUE;
     c.vsyncAlign = vsyncAlign == JNI_TRUE;
     c.bypass = bypass == JNI_TRUE;
-    c.processor = static_cast<fg::Processor>(std::clamp<jint>(processor, 0, 2));
+    c.processor = static_cast<fg::Processor>(std::clamp<jint>(processor, 0, 3));
     c.protectGame = protectGame == JNI_TRUE;
     c.fsr = fsr == JNI_TRUE;
     c.sharpness = std::clamp(sharpness, 0.0F, 1.0F);

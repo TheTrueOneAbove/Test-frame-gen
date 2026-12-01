@@ -582,6 +582,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private String generatorName() {
         if (prefs.processor() == NativeEngine.PROCESSOR_HYBRID) return "CPU + GPU";
         if (prefs.processor() == NativeEngine.PROCESSOR_CPU) return "CPU";
+        if (prefs.processor() == NativeEngine.PROCESSOR_LSFG_CPU) return lsfgImported() ? "LSFG + CPU" : "CPU + GPU";
         switch (prefs.backend()) {
             case NativeEngine.BACKEND_LSFG: return "LSFG";
             case NativeEngine.BACKEND_BUILTIN: return "Built-in";
@@ -734,7 +735,13 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
         LinearLayout proc = ui.section(p, "Processor");
         TextView[] procNote = new TextView[1];
-        ui.segmented(proc, "Run frame generation on", new String[] {"GPU", "CPU + GPU", "CPU"}, prefs.processor(), v -> {
+        // shown order -> NativeEngine.PROCESSOR_*
+        final int[] procOrder = {NativeEngine.PROCESSOR_GPU, NativeEngine.PROCESSOR_LSFG_CPU,
+            NativeEngine.PROCESSOR_HYBRID, NativeEngine.PROCESSOR_CPU};
+        int procShown = 0;
+        for (int i = 0; i < procOrder.length; i++) if (procOrder[i] == prefs.processor()) procShown = i;
+        ui.segmented(proc, "Run frame generation on", new String[] {"GPU", "LSFG+CPU", "CPU+GPU", "CPU"}, procShown, i -> {
+            int v = procOrder[i];
             if (v == prefs.processor()) return;
             prefs.putInt("processor", v);
             customized();
@@ -1007,6 +1014,11 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             case NativeEngine.PROCESSOR_CPU:
                 return "Everything runs on the CPU cores, so FrameGen uses no GPU time at all. Uses the "
                         + "built-in generator; lower the resolution if the CPU can't keep up.";
+            case NativeEngine.PROCESSOR_LSFG_CPU:
+                return "LSFG quality while the game has GPU to spare. When the game starts losing frames "
+                        + "(Protect game FPS), the CPU takes over finding the motion and the GPU only draws "
+                        + "the frames, then LSFG comes back once the game recovers. LSFG itself only runs on "
+                        + "the GPU; without Lossless.dll this works like CPU + GPU.";
             default:
                 return "Fastest generation and the only option for LSFG. Can slow down games that "
                         + "already use the whole GPU.";
