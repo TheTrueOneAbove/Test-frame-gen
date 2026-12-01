@@ -417,6 +417,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     }
 
     private String generatorName() {
+        if (prefs.processor() == NativeEngine.PROCESSOR_HYBRID) return "CPU + GPU";
+        if (prefs.processor() == NativeEngine.PROCESSOR_CPU) return "CPU";
         switch (prefs.backend()) {
             case NativeEngine.BACKEND_LSFG: return "LSFG";
             case NativeEngine.BACKEND_BUILTIN: return "Built-in";
@@ -539,6 +541,22 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         updatePresetRows();
         ui.footnote(p, "This device: " + Prefs.deviceName() + ". Changing any setting below switches to a "
                 + "custom configuration.");
+
+        LinearLayout proc = ui.section(p, "Processor");
+        TextView[] procNote = new TextView[1];
+        ui.segmented(proc, "Run frame generation on", new String[] {"GPU", "CPU + GPU", "CPU"}, prefs.processor(), v -> {
+            if (v == prefs.processor()) return;
+            prefs.putInt("processor", v);
+            customized();
+            procNote[0].setText(processorNote(v));
+            pushSettings();
+            refresh();
+            if (sessionRunning()) snack("The processor change applies on the next launch");
+        });
+        procNote[0] = ui.paragraph(proc, processorNote(prefs.processor()));
+        procNote[0].setPadding(ui.px(16), 0, ui.px(16), ui.px(12));
+        ui.toggle(proc, "Protect game FPS", "If frame generation costs the game frames, ease off automatically "
+                + "and give the game priority on the GPU", prefs.protectGame(), v -> setBool("protectGame", v));
 
         LinearLayout gen = ui.section(p, "Frame generation");
         ui.segmented(gen, "Generator", new String[] {"Auto", "LSFG", "Built-in"}, prefs.backend(), v -> {
@@ -767,6 +785,20 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             bgSyncing = true;
             hexField.setText(hex);
             bgSyncing = false;
+        }
+    }
+
+    private static String processorNote(int processor) {
+        switch (processor) {
+            case NativeEngine.PROCESSOR_HYBRID:
+                return "The CPU finds the motion; the GPU only draws each frame. Best for GPU-heavy games "
+                        + "such as Minecraft with shaders. Uses the built-in generator.";
+            case NativeEngine.PROCESSOR_CPU:
+                return "Everything runs on the CPU cores, so FrameGen uses no GPU time at all. Uses the "
+                        + "built-in generator; lower the resolution if the CPU can't keep up.";
+            default:
+                return "Fastest generation and the only option for LSFG. Can slow down games that "
+                        + "already use the whole GPU.";
         }
     }
 

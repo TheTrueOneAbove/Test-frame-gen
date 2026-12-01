@@ -6,14 +6,14 @@
 
 namespace fg {
 
-bool FrameReader::create(int32_t width, int32_t height, std::function<void()> onFrame,
+bool FrameReader::create(int32_t width, int32_t height, uint64_t usage, std::function<void()> onFrame,
                          std::string& err) {
     destroy();
     onFrame_ = std::move(onFrame);
     // 4 images: up to 2 held by in-flight GPU copies + headroom for
     // acquireLatestImage, which needs a free slot to skip stale frames.
     media_status_t s = AImageReader_newWithUsage(width, height, AIMAGE_FORMAT_RGBA_8888,
-                                                 AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE, 4,
+                                                 usage, 4,
                                                  &reader_);
     if (s != AMEDIA_OK || reader_ == nullptr) {
         err = "AImageReader_newWithUsage failed (" + std::to_string(s) + ")";
@@ -33,7 +33,7 @@ bool FrameReader::create(int32_t width, int32_t height, std::function<void()> on
         destroy();
         return false;
     }
-    LOGI("FrameReader %dx%d ready", width, height);
+    LOGI("FrameReader %dx%d ready (usage 0x%llx)", width, height, static_cast<unsigned long long>(usage));
     return true;
 }
 

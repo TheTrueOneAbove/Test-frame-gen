@@ -106,7 +106,8 @@ struct Host {
     size_t stagingSize = 0;
 
     bool init(std::string& err) {
-        if (!ctx.init(true, err)) return false;
+        ctx.wantLowPriority = std::getenv("FG_LOW_PRIORITY") != nullptr;
+    if (!ctx.init(true, err)) return false;
         const VkCommandPoolCreateInfo pci{.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
                                           .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
                                           .queueFamilyIndex = ctx.family};

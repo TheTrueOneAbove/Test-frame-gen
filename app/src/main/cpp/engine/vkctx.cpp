@@ -219,14 +219,28 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
     caps.subgroupCompute = (subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) != 0;
     caps.subgroupOps = subgroup.supportedOperations;
 
-    const float priority = 1.0F;
-    const VkDeviceQueueCreateInfo qci{
+    const float priority = wantLowPriority ? 0.0F : 1.0F;
+    const char* gpExt = nullptr;
+    if (wantLowPriority) {
+        if (hasExt(exts, VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME))
+            gpExt = VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME;
+        else if (hasExt(exts, VK_EXT_GLOBAL_PRIORITY_EXTENSION_NAME))
+            gpExt = VK_EXT_GLOBAL_PRIORITY_EXTENSION_NAME;
+    }
+    const VkDeviceQueueGlobalPriorityCreateInfoKHR gp{
+        .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO_KHR,
+        .globalPriority = VK_QUEUE_GLOBAL_PRIORITY_LOW_KHR,
+    };
+    VkDeviceQueueCreateInfo qci{
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+        .pNext = gpExt != nullptr ? &gp : nullptr,
         .queueFamilyIndex = family,
         .queueCount = 1,
         .pQueuePriorities = &priority,
     };
-    const VkDeviceCreateInfo dci{
+    if (gpExt != nullptr)
+        devExts.push_back(gpExt);
+    VkDeviceCreateInfo dci{
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .pNext = &f2On,
         .queueCreateInfoCount = 1,
@@ -235,6 +249,16 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
         .ppEnabledExtensionNames = devExts.data(),
     };
     r = vkCreateDevice(phys, &dci, nullptr, &device);
+    if (r != VK_SUCCESS && gpExt != nullptr) {
+        // the driver refused the priority (or the extension): use the default queue
+        LOGW("low-priority queue unavailable (%d), using the default priority", static_cast<int>(r));
+        devExts.pop_back();
+        qci.pNext = nullptr;
+        dci.enabledExtensionCount = static_cast<uint32_t>(devExts.size());
+        gpExt = nullptr;
+        r = vkCreateDevice(phys, &dci, nullptr, &device);
+    }
+    caps.lowPriority = gpExt != nullptr && r == VK_SUCCESS;
     if (r != VK_SUCCESS) {
         err = "vkCreateDevice failed (" + std::to_string(r) + ")";
         return false;
@@ -250,9 +274,9 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
     }
 #endif
 
-    LOGI("Vulkan device: %s api=%u.%u fp16=%d extFmt=%d wNoFmt=%d vmm=%d",
+    LOGI("Vulkan device: %s api=%u.%u fp16=%d extFmt=%d wNoFmt=%d vmm=%d lowPrio=%d",
          props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion), minor,
-         caps.fp16, caps.extFormats, caps.writeNoFormat, caps.memoryModel);
+         caps.fp16, caps.extFormats, caps.writeNoFormat, caps.memoryModel, caps.lowPriority);
     return true;
 }
 

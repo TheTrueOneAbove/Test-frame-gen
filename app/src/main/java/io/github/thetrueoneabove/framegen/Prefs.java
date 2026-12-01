@@ -39,6 +39,10 @@ public final class Prefs {
     /** capture / virtual display resolution in percent of the screen */
     public int renderScalePercent() { return clamp(sp.getInt("renderScale", 100), 50, 100); }
     public boolean adaptive() { return sp.getBoolean("adaptive", true); }
+    /** NativeEngine.PROCESSOR_*: GPU, CPU + GPU or CPU frame generation. */
+    public int processor() { return clamp(sp.getInt("processor", NativeEngine.PROCESSOR_GPU), 0, 2); }
+    /** Ease off automatically (and run the GPU at low priority) when the game loses frames. */
+    public boolean protectGame() { return sp.getBoolean("protectGame", true); }
     public boolean vsyncAlign() { return sp.getBoolean("vsync", true); }
     public boolean preRotate() { return sp.getBoolean("preRotate", true); }
     public boolean showHud() { return sp.getBoolean("hud", true); }
@@ -75,14 +79,17 @@ public final class Prefs {
     public static final int PRESET_SMOOTH = 2;
     public static final int PRESET_QUALITY = 3;
     public static final int PRESET_BATTERY = 4;
+    public static final int PRESET_HEAVY = 5;
     public static final String[] PRESET_NAMES = {
-        "Snapdragon 8 Elite", "Balanced", "Max smoothness", "Best quality", "Battery saver"};
+        "Snapdragon 8 Elite", "Balanced", "Max smoothness", "Best quality", "Battery saver",
+        "GPU-heavy games"};
     public static final String[] PRESET_DETAILS = {
         "Tuned for Galaxy S25: 65% resolution, LSFG performance, flow 50%, 2x",
         "80% resolution, LSFG performance, flow 60%, 2x",
         "75% resolution, flow 50%, 3x (adaptive keeps it within the display rate)",
         "Full resolution, LSFG quality, flow 75%, 2x - needs a lot of GPU headroom",
-        "50% resolution, flow 35%, 2x - coolest and longest battery"};
+        "50% resolution, flow 35%, 2x - coolest and longest battery",
+        "For shaders and other GPU-bound games: CPU + GPU processor, 70% resolution, 2x"};
 
     /** Snapdragon 8 Elite family (Galaxy S25 series and similar). */
     public static boolean isSnapdragon8Elite() {
@@ -106,9 +113,12 @@ public final class Prefs {
             case PRESET_SMOOTH: scale = 75; flow = 50; mult = 3; perf = true; quality = 1; break;
             case PRESET_QUALITY: scale = 100; flow = 75; mult = 2; perf = false; quality = 2; break;
             case PRESET_BATTERY: scale = 50; flow = 35; mult = 2; perf = true; quality = 0; break;
+            case PRESET_HEAVY: scale = 70; flow = 35; mult = 2; perf = true; quality = 1; break;
             default: preset = PRESET_BALANCED; scale = 80; flow = 60; mult = 2; perf = true; quality = 1; break;
         }
+        int processor = preset == PRESET_HEAVY ? NativeEngine.PROCESSOR_HYBRID : NativeEngine.PROCESSOR_GPU;
         sp.edit().putInt("preset", preset).putInt("renderScale", scale).putInt("lsfgFlow", flow)
+                .putInt("processor", processor).putBoolean("protectGame", true)
                 .putInt("multiplier", mult).putBoolean("lsfgPerf", perf).putInt("builtinQuality", quality)
                 .putInt("backend", NativeEngine.BACKEND_AUTO).putBoolean("adaptive", true)
                 .putBoolean("vsync", true).putBoolean("fp16", true).apply();

@@ -12,13 +12,50 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 
 ## ⬇ Download
 
-**[Download FrameGen-v1.4.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.4.0.apk)**
-(13.6 MB, sha256 `e0512a3016be36bcea250ad37f597a5dcd54da4350f5686e751ce438d8a38711`)
+**[Download FrameGen-v1.5.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.0.apk)**
+(13.6 MB, sha256 `4daf48f86ea2e696cdffb6634db912d66e2980b3fb8625e3fa5198eef3040ea3`)
 
 Open the link on your phone and install the file. If Android asks, allow
 installs from your browser or file manager. The same file is in this repo at
-[`release/FrameGen-v1.4.0.apk`](release/FrameGen-v1.4.0.apk). It is signed
+[`release/FrameGen-v1.5.0.apk`](release/FrameGen-v1.5.0.apk). It is signed
 with the same key as earlier versions, so it installs over them.
+
+**All versions** (every one is also in [`release/`](release/) and on the
+[Releases](https://github.com/TheTrueOneAbove/Test-frame-gen/releases) page once published):
+
+| Version | APK | Highlights |
+|---|---|---|
+| 1.5.0 | [FrameGen-v1.5.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.0.apk) | CPU / CPU + GPU frame generation, protect game FPS |
+| 1.4.0 | [FrameGen-v1.4.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.4.0.apk) | glass fixes, background colour |
+| 1.3.0 | [FrameGen-v1.3.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.3.0.apk) | liquid glass, redesign, AI assistant |
+| 1.2.0 | [FrameGen-v1.2.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.2.0.apk) | presets, adaptive LSFG, GPU timing |
+| 1.1.0 | [FrameGen-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.1.0.apk) | DXBC Lossless.dll support, launcher UI |
+| 1.0.0 | [FrameGen-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.0.0.apk) | first release |
+
+To publish them all as GitHub releases, open **Actions → Publish releases → Run
+workflow**. Versions that already have a release are skipped.
+
+**New in 1.5.0**
+* **Choose where frame generation runs** (**Tuning → Processor**):
+  * **GPU**: everything on the GPU, as before. Fastest, and the only option
+    for LSFG.
+  * **CPU + GPU**: the CPU cores find the motion; the GPU only draws each
+    frame (one light pass, the same one needed to show any frame).
+  * **CPU**: everything on the CPU, written straight to the screen. FrameGen
+    uses no GPU time at all.
+
+  Both CPU options use the built-in generator. A new **GPU-heavy games** preset
+  sets CPU + GPU, 70 % resolution and 2x.
+* **Fix for games that already use the whole GPU** (e.g. Minecraft Java with
+  shaders), whose frame rate could collapse when FrameGen started. Until now
+  every part of FrameGen ran on the GPU and fought the game for it. Now:
+  * FrameGen's GPU work runs at **low priority**, so the game always goes first.
+  * **Protect game FPS** (on by default) watches the game's own frame rate.
+    If it drops while FrameGen is busy on the GPU, FrameGen eases off one step
+    at a time: lighter LSFG, then fewer generated frames, then the built-in
+    generator, then real frames only. Steps that don't help are undone, and
+    quality comes back once the game has headroom again. The performance
+    overlay shows `protecting game (N)` while it is easing off.
 
 **New in 1.4.0**
 * **Background colour, your choice.** With Liquid glass on, go to
@@ -102,9 +139,10 @@ with the same key as earlier versions, so it installs over them.
 > * The assistant's Anthropic and OpenAI-compatible protocols, tool loop,
 >   retries and error handling are tested against a local mock server. It has
 >   not been tried against the live services.
-> * 1.2.0 has been used on a Galaxy S25. 1.3.0 and 1.4.0 have not been run on
->   a physical device yet; tests now also cover the glass fixes (edge fringe,
->   backdrop refresh, alpha). Please report what you see.
+> * 1.2.0 has been used on a Galaxy S25. 1.3.0 to 1.5.0 have not been run on
+>   a physical device yet. The CPU generator is tested on synthetic motion
+>   (recovered vectors, quality vs. ground truth, timing); the glass fixes and
+>   the low-priority GPU queue are covered by tests too. Please report what you see.
 
 | Liquid glass (landscape) | Assistant (portrait) | AMOLED |
 |---|---|---|
@@ -113,6 +151,8 @@ with the same key as earlier versions, so it installs over them.
 ![Assistant over the library, landscape: the glass sheet refracts the page behind it](docs/screenshots/assistant-landscape.png)
 
 ![Custom background colour: library and the colour picker](docs/screenshots/custom-background.png)
+
+<img src="docs/screenshots/processor.png" width="360" alt="Tuning: processor choice and Protect game FPS">
 
 <sub>UI previews rendered with Android's hardware renderer (Robolectric) using sample apps and a sample conversation.</sub>
 
@@ -204,6 +244,11 @@ If the GPU lacks a feature the shaders need, FrameGen says so and falls back
 to the built-in generator.
 
 ## Settings
+* **Processor:** GPU / CPU + GPU / CPU (see "New in 1.5.0"). Applies on the
+  next launch. If a game's frame rate drops a lot when FrameGen starts, the
+  game needs the whole GPU: use CPU + GPU, or CPU.
+* **Protect game FPS:** eases off automatically when FrameGen costs the game
+  frames, and runs FrameGen's GPU work at low priority.
 * **Generator:** Auto (LSFG if imported) / LSFG only / Built-in only.
 * **Capture resolution:** 50–100 %. Lower is cheaper. In Shizuku mode this is
   also the game's own render resolution.

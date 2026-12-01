@@ -23,7 +23,8 @@ public:
     FrameReader& operator=(const FrameReader&) = delete;
     ~FrameReader() { destroy(); }
 
-    bool create(int32_t width, int32_t height, std::function<void()> onFrame, std::string& err);
+    /// @param usage AHARDWAREBUFFER_USAGE_* flags (GPU sampling and/or CPU reads)
+    bool create(int32_t width, int32_t height, uint64_t usage, std::function<void()> onFrame, std::string& err);
     void destroy();
     [[nodiscard]] bool valid() const { return reader_ != nullptr; }
     /// window owned by the reader (do not release)
