@@ -2,6 +2,7 @@
 #pragma once
 
 #include "capture.hpp"
+#include "cpuframe.hpp"
 #include "interp.hpp"
 #include "presenter.hpp"
 #include "vkctx.hpp"
@@ -29,6 +30,13 @@ namespace fg {
 
 enum class Backend : int32_t { Auto = 0, Lsfg = 1, Builtin = 2 };
 
+/// Where frame generation runs.
+enum class Processor : int32_t {
+    Gpu = 0,    ///< everything on the GPU (LSFG or built-in)
+    Hybrid = 1, ///< CPU motion estimation, GPU only draws the frames
+    Cpu = 2,    ///< everything on the CPU; FrameGen uses no GPU time
+};
+
 struct Config {
     Backend backend = Backend::Auto;
     int32_t multiplier = 2;        ///< output frames per real frame (2..8)
@@ -40,6 +48,8 @@ struct Config {
     bool preRotate = true;         ///< swapchain pre-rotation
     bool vsyncAlign = true;        ///< align submits to vsync phase
     bool bypass = false;           ///< show real frames only
+    Processor processor = Processor::Gpu; ///< applied when the capture surface is created
+    bool protectGame = true;       ///< back off automatically when the game loses frames
 };
 
 struct Stats {
@@ -47,7 +57,8 @@ struct Stats {
     float outputFps = 0;
     float processMs = 0;
     float gpuMs = 0;               ///< GPU time from capture copy to end of generation
-    int32_t activeBackend = 0;     ///< 0 none, 1 LSFG, 2 built-in
+    int32_t activeBackend = 0;     ///< 0 none, 1 LSFG, 2 built-in (GPU), 3 CPU + GPU, 4 CPU
+    int32_t protectLevel = 0;      ///< 0 = full settings, 1..4 = backing off for the game
     int32_t multiplier = 1;
     int32_t width = 0;
     int32_t height = 0;
@@ -55,7 +66,8 @@ struct Stats {
 
 class Engine {
 public:
-    Engine(std::string filesDir, std::string cacheDir);
+    /// @param lowPriority run the GPU queue at LOW global priority (game first)
+    Engine(std::string filesDir, std::string cacheDir, bool lowPriority = false);
     ~Engine();
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
@@ -101,7 +113,42 @@ private:
         float flowScale = 0;
     };
 
+    /// CPU output: frames written straight into the output window's buffers.
+    class CpuPresenter {
+    public:
+        ~CpuPresenter() { detach(); }
+        void attach(ANativeWindow* window);
+        void detach();
+        [[nodiscard]] bool attached() const { return window_ != nullptr; }
+        /// lock a buffer of width x height, let fill() write it (stride in px), post it
+        VkResult present(int width, int height, const std::function<void(uint8_t*, int)>& fill);
+
+    private:
+        ANativeWindow* window_ = nullptr;
+        int width_ = 0, height_ = 0;
+    };
+    /// CPU + GPU: GPU images fed with CPU-estimated motion.
+    struct HybridState {
+        std::array<GpuImage, 2> history{};  ///< RGBA8 frames
+        std::array<GpuImage, 2> flow{};     ///< RGBA16F motion grid
+        std::array<VkBuffer, 2> staging{};  ///< per in-flight slot
+        std::array<VkDeviceMemory, 2> stagingMem{};
+        std::array<void*, 2> mapped{};
+        std::array<VkDescriptorSet, 2> blitSets{};
+        std::array<VkDescriptorSet, 2> warpSets{};
+        uint32_t width = 0, height = 0;
+        bool initRecorded = false;
+        bool valid() const { return history[0].image != VK_NULL_HANDLE; }
+    };
+
     void renderLoop();
+    void processFrameCpu(AImage* image);
+    bool ensureHybrid(uint32_t width, uint32_t height, std::string& err);
+    void destroyHybrid();
+    bool outputAttached() const;
+    void updateEffective();
+    void governor();
+    void setProtectLevel(int level);
     void runOnRender(const std::function<void()>& fn);
     void processFrame();
     bool waitUntil(std::chrono::steady_clock::time_point deadline);
@@ -112,7 +159,7 @@ private:
     bool ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std::string& err);
     bool ensureBuiltin(uint32_t width, uint32_t height, const Config& cfg, std::string& err);
     bool finishLsfg(uint32_t width, uint32_t height, size_t generated, const Config& cfg, std::string& err);
-    void pace(const std::vector<Presenter::Draw>& draws);
+    void pace(size_t count, const std::function<VkResult(size_t)>& presentAt);
     void countPresent(VkResult r);
     void setStatus(const std::string& s);
     void updateHint(int64_t workNs);
@@ -140,6 +187,27 @@ private:
 
     LsfgState lsfg_;
     BuiltinState builtin_;
+    HybridState hybrid_;
+
+    // processor (fixed for a capture session; chosen in createInput)
+    Processor sessionProcessor_ = Processor::Gpu;
+    std::unique_ptr<cpu::Pool> pool_;
+    cpu::MotionEstimator motion_;
+    std::array<std::vector<uint8_t>, 2> cpuFrames_{};
+    int cpuCur_ = 0;
+    uint32_t cpuW_ = 0, cpuH_ = 0;
+    CpuPresenter cpuOut_;
+
+    // "protect game FPS": effective settings = user settings eased by protectLevel_
+    Config effective_{};
+    int protectLevel_ = 0;
+    bool probing_ = false;          ///< just eased off, checking whether it helped
+    double probeBaseFps_ = 0;
+    std::chrono::steady_clock::time_point levelChangedAt_{};
+    std::chrono::steady_clock::time_point lowSince_{};
+    std::chrono::steady_clock::time_point quietUntil_{};
+    std::chrono::steady_clock::time_point recoverWatchUntil_{};
+    std::chrono::seconds holdTime_{20};
     bool lsfgFailed_ = false;     ///< sticky until config changes
     std::string lsfgError_;
     int32_t activeBackend_ = 0;

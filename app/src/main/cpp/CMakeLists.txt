@@ -28,6 +28,7 @@ target_link_libraries(lsfgvk PRIVATE dxbc)
 add_library(framegen SHARED
     jni.cpp
     engine/capture.cpp
+    engine/cpuframe.cpp
     engine/engine.cpp
     engine/gfx.cpp
     engine/gpu.cpp

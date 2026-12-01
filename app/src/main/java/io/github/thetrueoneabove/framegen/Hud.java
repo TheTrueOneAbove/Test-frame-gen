@@ -55,10 +55,19 @@ final class Hud {
     }
 
     static String format(float[] s, String status) {
-        String backend = s[3] == 1 ? "LSFG" : s[3] == 2 ? "Built-in" : "-";
-        String gpu = s.length > 7 && s[7] > 0 ? String.format(Locale.US, "GPU %.1f ms", s[7]) : "GPU -";
+        String backend;
+        switch ((int) s[3]) {
+            case 1: backend = "LSFG"; break;
+            case 2: backend = "Built-in"; break;
+            case 3: backend = "CPU+GPU"; break;
+            case 4: backend = "CPU"; break;
+            default: backend = "-";
+        }
+        String gpu = (int) s[3] == 4 ? "GPU 0 ms"
+                : s.length > 7 && s[7] > 0 ? String.format(Locale.US, "GPU %.1f ms", s[7]) : "GPU -";
+        String protect = s.length > 8 && s[8] > 0 ? String.format(Locale.US, "  \u00b7  protecting game (%d)", (int) s[8]) : "";
         return String.format(Locale.US,
-                "game %.0f fps \u2192 %.0f fps  \u00b7  %s x%d  \u00b7  %s  \u00b7  %dx%d%n%s",
-                s[0], s[1], backend, (int) s[4], gpu, (int) s[5], (int) s[6], status);
+                "game %.0f fps \u2192 %.0f fps  \u00b7  %s x%d  \u00b7  %s  \u00b7  %dx%d%s%n%s",
+                s[0], s[1], backend, (int) s[4], gpu, (int) s[5], (int) s[6], protect, status);
     }
 }

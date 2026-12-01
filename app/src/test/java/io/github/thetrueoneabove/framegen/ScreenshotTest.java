@@ -17,6 +17,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.PixelCopy;
 import android.view.View;
+import android.widget.TextView;
 
 import com.google.android.material.navigationrail.NavigationRailView;
 
@@ -194,6 +195,37 @@ public class ScreenshotTest {
         shoot(again, prefix + "_assistant_chat");
         AiSession.INSTANCE.clear();
         ai.setKey(AiProvider.ANTHROPIC, "");
+    }
+
+    private static TextView findText(View v, String text) {
+        if (v instanceof TextView && text.contentEquals(((TextView) v).getText())) return (TextView) v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                TextView t = findText(g.getChildAt(i), text);
+                if (t != null) return t;
+            }
+        }
+        return null;
+    }
+
+    /** The processor choice (GPU / CPU + GPU / CPU) and the game-FPS protection. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
+    public void processorSection() throws Exception {
+        MainActivity act = start(Prefs.THEME_GLASS);
+        // after start(): its setup applies a preset, which resets the processor
+        new Prefs(RuntimeEnvironment.getApplication()).putInt("processor", NativeEngine.PROCESSOR_HYBRID);
+        NavigationRailView rail = act.findViewById(R.id.nav_rail);
+        rail.setSelectedItemId(R.id.nav_generator);
+        settle();
+        TextView label = findText(act.findViewById(R.id.page_container), "Processor");
+        View p = label;
+        while (!(p.getParent() instanceof android.widget.ScrollView)) p = (View) p.getParent();
+        ((android.widget.ScrollView) p.getParent()).scrollTo(0, label.getTop() - 20);
+        settle();
+        shoot(act, "processor_section");
+        new Prefs(RuntimeEnvironment.getApplication()).putInt("processor", NativeEngine.PROCESSOR_GPU);
     }
 
     /** Custom background colour: library, plus the tuning page scrolled to the colour picker. */

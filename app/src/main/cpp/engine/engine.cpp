@@ -41,8 +41,10 @@ int64_t ns(Clock::duration d) {
 
 } // namespace
 
-Engine::Engine(std::string filesDir, std::string cacheDir)
-    : filesDir_(std::move(filesDir)), cacheDir_(std::move(cacheDir)) {}
+Engine::Engine(std::string filesDir, std::string cacheDir, bool lowPriority)
+    : filesDir_(std::move(filesDir)), cacheDir_(std::move(cacheDir)) {
+    ctx_.wantLowPriority = lowPriority;
+}
 
 Engine::~Engine() {
     stop();
@@ -50,6 +52,7 @@ Engine::~Engine() {
         vkDeviceWaitIdle(ctx_.device);
         releaseFinished(true);
         destroyBackends();
+        cpuOut_.detach();
         importer_.reset();
         reader_.destroy();
         presenter_.reset();
@@ -177,12 +180,33 @@ void Engine::runOnRender(const std::function<void()>& fn) {
 ANativeWindow* Engine::createInput(int32_t width, int32_t height, std::string& err) {
     std::lock_guard<std::mutex> api(apiMtx_);
     ANativeWindow* window = nullptr;
+    Processor processor;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        processor = config_.processor;
+    }
     runOnRender([&] {
         vkQueueWaitIdle(ctx_.queue);
         releaseFinished(true);
         importer_->clear();
         reader_.destroy();
-        const bool ok = reader_.create(width, height, [this] {
+        if (processor != sessionProcessor_) {
+            destroyBackends();
+            if (processor == Processor::Cpu) presenter_->detach();
+            else cpuOut_.detach();
+        }
+        sessionProcessor_ = processor;
+        if (processor != Processor::Gpu && !pool_) {
+            // CPU frame generation: 3 workers + the render thread
+            pool_ = std::make_unique<cpu::Pool>(3);
+        }
+        cpuW_ = cpuH_ = 0; // re-setup the CPU path for the new size
+        uint64_t usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
+        if (processor == Processor::Hybrid)
+            usage |= AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
+        else if (processor == Processor::Cpu)
+            usage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
+        const bool ok = reader_.create(width, height, usage, [this] {
             {
                 std::lock_guard<std::mutex> lk(mtx_);
                 frameReady_ = true;
@@ -207,13 +231,18 @@ bool Engine::setOutput(ANativeWindow* window, float frameRate, std::string& err)
     bool ok = true;
     runOnRender([&] {
         presenter_->detach();
+        cpuOut_.detach();
         if (window != nullptr) {
             if (frameRate > 0.0F)
                 ANativeWindow_setFrameRate(window, frameRate,
                                            ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT);
-            ok = presenter_->attach(window, preRotate, err);
-            if (!ok)
-                setStatus("Output error: " + err);
+            if (sessionProcessor_ == Processor::Cpu) {
+                cpuOut_.attach(window); // CPU writes the frames itself: no swapchain, no GPU
+            } else {
+                ok = presenter_->attach(window, preRotate, err);
+                if (!ok)
+                    setStatus("Output error: " + err);
+            }
         }
     });
     return ok;
@@ -324,24 +353,16 @@ void Engine::renderLoop() {
         for (auto& c : cmds)
             c();
         if (dirty) {
-            const Config& o = active_;
-            const bool rebuild = cfg.backend != o.backend || cfg.multiplier != o.multiplier ||
-                                 cfg.lsfgFlowScale != o.lsfgFlowScale ||
-                                 cfg.lsfgPerformance != o.lsfgPerformance ||
-                                 cfg.allowFp16 != o.allowFp16 ||
-                                 cfg.builtinFlowScale != o.builtinFlowScale;
-            if (rebuild) {
-                destroyBackends();
-                lsfgGenTarget_ = 0;
-                genCandidate_ = 0;
-            }
             // retry LSFG on every settings change (e.g. after importing the DLL)
             if (lsfgFailed_ && activeBackend_ != 1) {
                 lsfgFailed_ = false;
                 lsfgError_.clear();
             }
             presenter_->setPreRotate(cfg.preRotate);
+            if (cfg.protectGame != active_.protectGame && !cfg.protectGame)
+                protectLevel_ = 0;
             active_ = cfg;
+            updateEffective();
         }
         if (frame)
             processFrame();
@@ -355,6 +376,7 @@ void Engine::renderLoop() {
             stats_.processMs = realCount_ > 0 ? static_cast<float>(procAccumMs_ / realCount_) : 0.0F;
             stats_.gpuMs = static_cast<float>(gpuMsEma_);
             stats_.activeBackend = activeBackend_;
+            stats_.protectLevel = protectLevel_;
             stats_.width = static_cast<int32_t>(backendW_);
             stats_.height = static_cast<int32_t>(backendH_);
             realCount_ = 0;
@@ -439,6 +461,7 @@ void Engine::destroyBackends() {
     lsfg_ = LsfgState{};
     builtin_.interp.reset();
     builtin_ = BuiltinState{};
+    destroyHybrid();
     if (setPool_ != VK_NULL_HANDLE)
         vkResetDescriptorPool(ctx_.device, setPool_, 0);
     activeBackend_ = 0;
@@ -587,8 +610,19 @@ bool Engine::ensureBuiltin(uint32_t width, uint32_t height, const Config& cfg, s
 }
 
 bool Engine::ensureBackend(uint32_t width, uint32_t height) {
-    const Config& cfg = active_;
+    const Config& cfg = effective_;
     std::string err;
+    if (sessionProcessor_ == Processor::Hybrid) {
+        if (ensureHybrid(width, height, err)) {
+            activeBackend_ = 3;
+            setStatus("CPU + GPU x" + std::to_string(cfg.multiplier) +
+                      (cfg.backend == Backend::Lsfg ? " (LSFG needs the GPU processor)" : ""));
+            return true;
+        }
+        activeBackend_ = 0;
+        setStatus("CPU + GPU unavailable: " + err);
+        return false;
+    }
     const bool haveShaders = fileExists(filesDir_ + kShaderCacheName);
     const bool wantLsfg = cfg.backend == Backend::Lsfg || (cfg.backend == Backend::Auto && haveShaders);
     if (wantLsfg && !lsfgFailed_) {
@@ -644,12 +678,7 @@ void Engine::processFrame() {
     AImage* image = reader_.acquireLatest();
     if (image == nullptr)
         return;
-    if (fatal_ || !presenter_->attached()) {
-        AImage_delete(image);
-        return;
-    }
-    AHardwareBuffer* buffer = nullptr;
-    if (AImage_getHardwareBuffer(image, &buffer) != AMEDIA_OK || buffer == nullptr) {
+    if (fatal_ || !outputAttached()) {
         AImage_delete(image);
         return;
     }
@@ -665,6 +694,18 @@ void Engine::processFrame() {
         }
     }
     lastArrival_ = t0;
+
+    if (sessionProcessor_ == Processor::Cpu) {
+        processFrameCpu(image);
+        return;
+    }
+    governor();
+
+    AHardwareBuffer* buffer = nullptr;
+    if (AImage_getHardwareBuffer(image, &buffer) != AMEDIA_OK || buffer == nullptr) {
+        AImage_delete(image);
+        return;
+    }
 
     releaseFinished(false);
     if (importer_->size() > 8) {
@@ -689,12 +730,44 @@ void Engine::processFrame() {
         AImage_delete(image);
         return;
     }
-    const Config& cfg = active_;
+    const Config& cfg = effective_;
     const bool useLsfg = activeBackend_ == 1;
+    const bool hybrid = activeBackend_ == 3;
 
     InFlight& slot = nextSlot();
-    const uint32_t queryBase = static_cast<uint32_t>(&slot - slots_.data()) * 2;
+    const uint32_t slotIndex = static_cast<uint32_t>(&slot - slots_.data());
+    const uint32_t queryBase = slotIndex * 2;
     slot.image = image;
+
+    // CPU + GPU: motion is estimated on the CPU from the captured buffer while
+    // the GPU only copies it; the motion grid is uploaded with the frame.
+    bool hybridFlow = false;
+    if (hybrid) {
+        void* ptr = nullptr;
+        AHardwareBuffer_Desc desc{};
+        AHardwareBuffer_describe(buffer, &desc);
+        if (static_cast<uint32_t>(motion_.width()) != src->width ||
+            static_cast<uint32_t>(motion_.height()) != src->height)
+            motion_.setup(static_cast<int>(src->width), static_cast<int>(src->height), 16);
+        if (AHardwareBuffer_lock(buffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, nullptr, &ptr) == 0 && ptr) {
+            motion_.push(static_cast<const uint8_t*>(ptr), static_cast<int>(desc.stride), *pool_);
+            AHardwareBuffer_unlock(buffer, nullptr);
+            if (motion_.ready()) {
+                motion_.estimate(*pool_);
+                const cpu::Field& f = motion_.field();
+                auto* out = static_cast<uint16_t*>(hybrid_.mapped[slotIndex]);
+                const float inv = 1.0F / static_cast<float>(f.cell); // grid texels
+                for (size_t k = 0; k < f.dx.size(); k++) {
+                    out[k * 4 + 0] = cpu::toHalf(f.dx[k] * inv);
+                    out[k * 4 + 1] = cpu::toHalf(f.dy[k] * inv);
+                    out[k * 4 + 2] = cpu::toHalf(f.cost[k]);
+                    out[k * 4 + 3] = 0;
+                }
+                hybridFlow = true;
+            }
+        }
+    }
+
     VkCommandBuffer cmd = slot.cmd;
     const VkCommandBufferBeginInfo bi{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                       .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
@@ -705,12 +778,24 @@ void Engine::processFrame() {
     }
 
     const int cur = static_cast<int>(frameIndex_ & 1);
-    if (!useLsfg && !builtin_.initRecorded) {
+    if (!useLsfg && !hybrid && !builtin_.initRecorded) {
         builtin_.interp->recordInit(cmd);
         builtin_.initRecorded = true;
     }
+    if (hybrid && !hybrid_.initRecorded) {
+        for (int c = 0; c < 2; c++) {
+            imageBarrier(cmd, hybrid_.history[c].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_TRANSFER_WRITE_BIT);
+            imageBarrier(cmd, hybrid_.flow[c].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_TRANSFER_WRITE_BIT);
+        }
+        hybrid_.initRecorded = true;
+    }
     VkImage dst = useLsfg ? lsfg_.instance->sourceImage(*lsfg_.context, frameIndex_).image
-                          : builtin_.interp->history(cur).image;
+                : hybrid ? hybrid_.history[cur].image
+                         : builtin_.interp->history(cur).image;
 
     // previous reads/writes of the destination must finish before the copy
     memoryBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
@@ -722,7 +807,7 @@ void Engine::processFrame() {
     imageBarrier(cmd, src->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                  VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
                  VK_ACCESS_TRANSFER_READ_BIT, VK_QUEUE_FAMILY_FOREIGN_EXT, ctx_.family);
-    if (src->format == VK_FORMAT_R8G8B8A8_UNORM || src->format == VK_FORMAT_R8G8B8A8_SRGB) {
+    if (rgba) {
         const VkImageCopy region{
             .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
             .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
@@ -741,14 +826,22 @@ void Engine::processFrame() {
         vkCmdBlitImage(cmd, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
                        VK_IMAGE_LAYOUT_GENERAL, 1, &region, VK_FILTER_NEAREST);
     }
+    if (hybridFlow) {
+        const cpu::Field& f = motion_.field();
+        const VkBufferImageCopy up{
+            .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+            .imageExtent = {static_cast<uint32_t>(f.w), static_cast<uint32_t>(f.h), 1},
+        };
+        vkCmdCopyBufferToImage(cmd, hybrid_.staging[slotIndex], hybrid_.flow[cur].image,
+                               VK_IMAGE_LAYOUT_GENERAL, 1, &up);
+    }
     memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                   VK_ACCESS_SHADER_READ_BIT);
-    if (!useLsfg) {
+    if (!useLsfg && !hybrid)
         builtin_.interp->recordAnalysis(cmd, cur, frameIndex_ > 0);
-        if (queryPool_ != VK_NULL_HANDLE)
-            vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPool_, queryBase + 1);
-    }
+    if (!useLsfg && queryPool_ != VK_NULL_HANDLE)
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPool_, queryBase + 1);
     vkEndCommandBuffer(cmd);
 
     const VkSubmitInfo si{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1,
@@ -829,7 +922,16 @@ void Engine::processFrame() {
                 draws.push_back({.warp = false, .set = lsfg_.destSets[static_cast<size_t>(k - 1)],
                                  .contentW = w, .contentH = h});
         }
-    } else if (!cfg.bypass && !useLsfg && frameIndex_ >= 1) {
+    } else if (!cfg.bypass && hybrid && hybridFlow && frameIndex_ >= 1) {
+        const int n = displayable(std::clamp(cfg.multiplier, 2, 8));
+        const cpu::Field& f = motion_.field();
+        for (int k = 1; k < n; k++) {
+            draws.push_back({.warp = true, .set = hybrid_.warpSets[cur],
+                             .t = static_cast<float>(k) / static_cast<float>(n),
+                             .flowW = static_cast<float>(f.w), .flowH = static_cast<float>(f.h),
+                             .contentW = w, .contentH = h});
+        }
+    } else if (!cfg.bypass && !useLsfg && !hybrid && frameIndex_ >= 1) {
         const int n = displayable(std::clamp(cfg.multiplier, 2, 8));
         const VkExtent2D fe = builtin_.interp->flowExtent();
         for (int k = 1; k < n; k++) {
@@ -839,7 +941,9 @@ void Engine::processFrame() {
                              .contentW = w, .contentH = h});
         }
     }
-    const VkDescriptorSet realSet = useLsfg ? lsfg_.sourceSets[frameIndex_ & 1] : builtin_.blitSets[cur];
+    const VkDescriptorSet realSet = useLsfg ? lsfg_.sourceSets[frameIndex_ & 1]
+                                    : hybrid ? hybrid_.blitSets[cur]
+                                             : builtin_.blitSets[cur];
     draws.push_back({.warp = false, .set = realSet, .contentW = w, .contentH = h});
     frameIndex_++;
 
@@ -852,27 +956,113 @@ void Engine::processFrame() {
     procAccumMs_ += static_cast<double>(workNs) / 1e6;
     updateHint(workNs);
 
-    pace(draws);
+    pace(draws.size(), [&](size_t i) { return presenter_->present(draws[i]); });
 }
 
-void Engine::pace(const std::vector<Presenter::Draw>& draws) {
-    const Config& cfg = active_;
-    countPresent(presenter_->present(draws[0]));
-    if (draws.size() == 1 || fatal_)
+void Engine::processFrameCpu(AImage* image) {
+    const auto t0 = Clock::now();
+    const Config& cfg = effective_;
+    AHardwareBuffer* buffer = nullptr;
+    if (AImage_getHardwareBuffer(image, &buffer) != AMEDIA_OK || buffer == nullptr) {
+        AImage_delete(image);
+        return;
+    }
+    AHardwareBuffer_Desc desc{};
+    AHardwareBuffer_describe(buffer, &desc);
+    const bool rgba = desc.format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM ||
+                      desc.format == AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM;
+    if (!rgba) {
+        setStatus("CPU: unsupported capture format " + std::to_string(desc.format));
+        AImage_delete(image);
+        return;
+    }
+    const uint32_t w = desc.width, h = desc.height;
+    if (w != cpuW_ || h != cpuH_) {
+        for (auto& f : cpuFrames_)
+            f.assign(static_cast<size_t>(w) * h * 4, 0);
+        motion_.setup(static_cast<int>(w), static_cast<int>(h), 16);
+        cpuW_ = w;
+        cpuH_ = h;
+        frameIndex_ = 0;
+    }
+    void* ptr = nullptr;
+    if (AHardwareBuffer_lock(buffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, nullptr, &ptr) != 0 || !ptr) {
+        setStatus("CPU: could not read the captured frame");
+        AImage_delete(image);
+        return;
+    }
+    // own copy of the frame (cached memory), then the capture buffer goes straight back
+    cpuCur_ ^= 1;
+    cpu::copy(static_cast<const uint8_t*>(ptr), static_cast<int>(desc.stride), static_cast<int>(w),
+              static_cast<int>(h), cpuFrames_[cpuCur_].data(), static_cast<int>(w), *pool_);
+    AHardwareBuffer_unlock(buffer, nullptr);
+    AImage_delete(image);
+    motion_.push(cpuFrames_[cpuCur_].data(), static_cast<int>(w), *pool_);
+    const bool haveMotion = motion_.ready();
+    if (haveMotion)
+        motion_.estimate(*pool_);
+    activeBackend_ = 4;
+    backendW_ = w;
+    backendH_ = h;
+    setStatus("CPU x" + std::to_string(cfg.multiplier) +
+              (cfg.backend == Backend::Lsfg ? " (LSFG needs the GPU processor)" : ""));
+
+    int64_t vsyncTs = 0, periodNs = 0;
+    if (!vsync_.get(vsyncTs, periodNs))
+        periodNs = static_cast<int64_t>(1e9 / std::max(1.0F, displayHz_.load()));
+    int n = std::clamp(cfg.multiplier, 2, 8);
+    if (cfg.adaptive && intervalNs_ > 0 && periodNs > 0)
+        n = std::clamp(static_cast<int>(std::lround(intervalNs_ / static_cast<double>(periodNs))), 1, n);
+    std::vector<float> times;
+    if (!cfg.bypass && haveMotion && frameIndex_ >= 1) {
+        for (int k = 1; k < n; k++)
+            times.push_back(static_cast<float>(k) / static_cast<float>(n));
+    }
+    times.push_back(1.0F); // the real frame
+    frameIndex_++;
+    {
+        std::lock_guard<std::mutex> lk(statsMtx_);
+        stats_.multiplier = static_cast<int32_t>(times.size());
+    }
+    const int64_t workNs = ns(Clock::now() - t0);
+    realCount_++;
+    procAccumMs_ += static_cast<double>(workNs) / 1e6;
+    updateHint(workNs);
+
+    const uint8_t* prevFrame = cpuFrames_[cpuCur_ ^ 1].data();
+    const uint8_t* curFrame = cpuFrames_[cpuCur_].data();
+    const int iw = static_cast<int>(w), ih = static_cast<int>(h);
+    pace(times.size(), [&](size_t i) {
+        const float t = times[i];
+        return cpuOut_.present(iw, ih, [&](uint8_t* out, int stride) {
+            if (t >= 1.0F)
+                cpu::copy(curFrame, iw, iw, ih, out, stride, *pool_);
+            else
+                cpu::warp(prevFrame, iw, curFrame, iw, iw, ih, motion_.field(), t, out, stride, *pool_);
+        });
+    });
+}
+
+void Engine::pace(size_t count, const std::function<VkResult(size_t)>& presentAt) {
+    const Config& cfg = effective_;
+    if (count == 0)
+        return;
+    countPresent(presentAt(0));
+    if (count == 1 || fatal_)
         return;
 
     int64_t vsyncTs = 0, periodNs = 0;
     const bool haveVsync = vsync_.get(vsyncTs, periodNs);
     if (!haveVsync)
         periodNs = static_cast<int64_t>(1e9 / std::max(1.0F, displayHz_.load()));
-    const double n = static_cast<double>(draws.size());
+    const double n = static_cast<double>(count);
     const double interval = intervalNs_ > 0 ? intervalNs_ : static_cast<double>(periodNs) * n;
     const double spacing = std::max(interval / n, static_cast<double>(periodNs) * 0.9);
 
     const auto start = Clock::now();
     const int64_t startNs = ns(start.time_since_epoch());
     int64_t lastSubmitNs = startNs;
-    for (size_t k = 1; k < draws.size(); k++) {
+    for (size_t k = 1; k < count; k++) {
         int64_t target = startNs + static_cast<int64_t>(spacing * static_cast<double>(k));
         if (cfg.vsyncAlign && haveVsync && periodNs > 0) {
             // submit mid-way between vsyncs so each frame lands on its own vsync
@@ -891,9 +1081,223 @@ void Engine::pace(const std::vector<Presenter::Draw>& draws) {
                 return;
         }
         lastSubmitNs = ns(Clock::now().time_since_epoch());
-        countPresent(presenter_->present(draws[k]));
+        countPresent(presentAt(k));
         if (fatal_)
             return;
+    }
+}
+
+// --- CPU output --------------------------------------------------------------------
+
+void Engine::CpuPresenter::attach(ANativeWindow* window) {
+    detach();
+    window_ = window;
+    ANativeWindow_acquire(window_);
+    width_ = height_ = 0;
+}
+
+void Engine::CpuPresenter::detach() {
+    if (window_ != nullptr)
+        ANativeWindow_release(window_);
+    window_ = nullptr;
+}
+
+VkResult Engine::CpuPresenter::present(int width, int height, const std::function<void(uint8_t*, int)>& fill) {
+    if (window_ == nullptr)
+        return VK_ERROR_OUT_OF_DATE_KHR;
+    if (width != width_ || height != height_) {
+        // buffers at the capture size; the compositor scales them to the window
+        if (ANativeWindow_setBuffersGeometry(window_, width, height, AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) != 0)
+            return VK_ERROR_OUT_OF_DATE_KHR;
+        width_ = width;
+        height_ = height;
+    }
+    ANativeWindow_Buffer buf{};
+    if (ANativeWindow_lock(window_, &buf, nullptr) != 0)
+        return VK_ERROR_OUT_OF_DATE_KHR;
+    const bool ok = buf.bits != nullptr && buf.width >= width && buf.height >= height &&
+                    (buf.format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM ||
+                     buf.format == AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM);
+    if (ok)
+        fill(static_cast<uint8_t*>(buf.bits), buf.stride);
+    ANativeWindow_unlockAndPost(window_);
+    return ok ? VK_SUCCESS : VK_ERROR_OUT_OF_DATE_KHR;
+}
+
+bool Engine::outputAttached() const {
+    return sessionProcessor_ == Processor::Cpu ? cpuOut_.attached() : presenter_->attached();
+}
+
+// --- CPU + GPU resources ----------------------------------------------------------------
+
+bool Engine::ensureHybrid(uint32_t width, uint32_t height, std::string& err) {
+    const int gw = static_cast<int>((width + 15) / 16), gh = static_cast<int>((height + 15) / 16);
+    if (hybrid_.valid() && hybrid_.width == width && hybrid_.height == height)
+        return true;
+    destroyBackends();
+    const VkImageUsageFlags u = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    for (int c = 0; c < 2; c++) {
+        if (!hybrid_.history[c].create(ctx_, width, height, VK_FORMAT_R8G8B8A8_UNORM, u, err) ||
+            !hybrid_.flow[c].create(ctx_, static_cast<uint32_t>(gw), static_cast<uint32_t>(gh),
+                                    VK_FORMAT_R16G16B16A16_SFLOAT, u, err)) {
+            destroyHybrid();
+            return false;
+        }
+        const VkBufferCreateInfo bci{
+            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            .size = static_cast<VkDeviceSize>(gw) * gh * 8,
+            .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        };
+        if (vkCreateBuffer(ctx_.device, &bci, nullptr, &hybrid_.staging[c]) != VK_SUCCESS) {
+            err = "staging buffer";
+            destroyHybrid();
+            return false;
+        }
+        VkMemoryRequirements req{};
+        vkGetBufferMemoryRequirements(ctx_.device, hybrid_.staging[c], &req);
+        const int32_t type = ctx_.findMemoryType(req.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        const VkMemoryAllocateInfo mai{.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                       .allocationSize = req.size,
+                                       .memoryTypeIndex = static_cast<uint32_t>(type)};
+        if (type < 0 || vkAllocateMemory(ctx_.device, &mai, nullptr, &hybrid_.stagingMem[c]) != VK_SUCCESS ||
+            vkBindBufferMemory(ctx_.device, hybrid_.staging[c], hybrid_.stagingMem[c], 0) != VK_SUCCESS ||
+            vkMapMemory(ctx_.device, hybrid_.stagingMem[c], 0, VK_WHOLE_SIZE, 0, &hybrid_.mapped[c]) != VK_SUCCESS) {
+            err = "staging memory";
+            destroyHybrid();
+            return false;
+        }
+    }
+    const GfxPipelines& gfx = presenter_->gfx();
+    for (int c = 0; c < 2; c++) {
+        hybrid_.blitSets[c] = gfx.makeBlitSet(setPool_, hybrid_.history[c].view, VK_IMAGE_LAYOUT_GENERAL);
+        hybrid_.warpSets[c] = gfx.makeWarpSet(setPool_, hybrid_.history[1 - c].view, hybrid_.history[c].view,
+                                              hybrid_.flow[c].view);
+        if (!hybrid_.blitSets[c] || !hybrid_.warpSets[c]) {
+            err = "descriptor allocation";
+            destroyHybrid();
+            return false;
+        }
+    }
+    hybrid_.width = width;
+    hybrid_.height = height;
+    hybrid_.initRecorded = false;
+    motion_.setup(static_cast<int>(width), static_cast<int>(height), 16);
+    backendW_ = width;
+    backendH_ = height;
+    frameIndex_ = 0;
+    return true;
+}
+
+void Engine::destroyHybrid() {
+    if (ctx_.device == VK_NULL_HANDLE)
+        return;
+    for (int c = 0; c < 2; c++) {
+        hybrid_.history[c].destroy(ctx_.device);
+        hybrid_.flow[c].destroy(ctx_.device);
+        if (hybrid_.mapped[c] != nullptr) vkUnmapMemory(ctx_.device, hybrid_.stagingMem[c]);
+        if (hybrid_.staging[c]) vkDestroyBuffer(ctx_.device, hybrid_.staging[c], nullptr);
+        if (hybrid_.stagingMem[c]) vkFreeMemory(ctx_.device, hybrid_.stagingMem[c], nullptr);
+    }
+    hybrid_ = HybridState{};
+}
+
+// --- protect game FPS --------------------------------------------------------------------
+
+namespace {
+constexpr int kMaxProtectLevel = 4;
+constexpr double kLowFps = 24.0;     ///< below this the game is struggling
+constexpr double kComfortFps = 36.0; ///< above this, try giving quality back
+} // namespace
+
+void Engine::updateEffective() {
+    Config eff = active_;
+    const int l = active_.protectGame ? protectLevel_ : 0;
+    if (l >= 1) { // lighter shaders and motion search
+        eff.lsfgPerformance = true;
+        eff.lsfgFlowScale = std::min(eff.lsfgFlowScale, 0.5F);
+        eff.builtinFlowScale = std::min(eff.builtinFlowScale, 0.15F);
+    }
+    if (l >= 2) { // smallest LSFG flow, one generated frame
+        eff.lsfgFlowScale = 0.25F;
+        eff.multiplier = std::min(eff.multiplier, 2);
+    }
+    if (l >= 3) // the built-in generator is much cheaper than LSFG
+        eff.backend = Backend::Builtin;
+    if (l >= 4) // last resort: show the game's own frames only
+        eff.bypass = true;
+
+    const Config& o = effective_;
+    const bool rebuild = eff.backend != o.backend || eff.multiplier != o.multiplier ||
+                         eff.lsfgFlowScale != o.lsfgFlowScale || eff.lsfgPerformance != o.lsfgPerformance ||
+                         eff.allowFp16 != o.allowFp16 || eff.builtinFlowScale != o.builtinFlowScale;
+    if (rebuild && sessionProcessor_ == Processor::Gpu) {
+        destroyBackends();
+        lsfgGenTarget_ = 0;
+        genCandidate_ = 0;
+    }
+    effective_ = eff;
+}
+
+void Engine::setProtectLevel(int level) {
+    level = std::clamp(level, 0, kMaxProtectLevel);
+    if (level == protectLevel_)
+        return;
+    LOGI("protect game FPS: level %d -> %d (game %.1f fps, FrameGen GPU %.1f ms)", protectLevel_, level,
+         intervalNs_ > 0 ? 1e9 / intervalNs_ : 0.0, gpuMsEma_);
+    protectLevel_ = level;
+    levelChangedAt_ = Clock::now();
+    updateEffective();
+}
+
+/// Watches the game's own frame rate. When it is low and FrameGen takes a
+/// noticeable share of the GPU, ease off one step and check whether the game
+/// sped up; undo steps that didn't help (the game is limited by something
+/// else, e.g. the CPU) and give quality back once the game has headroom.
+void Engine::governor() {
+    if (!active_.protectGame || intervalNs_ <= 0) {
+        if (protectLevel_ != 0)
+            setProtectLevel(0);
+        return;
+    }
+    const auto now = Clock::now();
+    const double fps = 1e9 / intervalNs_;
+    const double gpuShare = gpuMsEma_ / (intervalNs_ / 1e6);
+
+    if (probing_) {
+        if (now - levelChangedAt_ < std::chrono::seconds(3))
+            return;
+        probing_ = false;
+        if (fps < probeBaseFps_ * 1.12 && fps < kComfortFps) {
+            // easing off did not speed the game up: it was not our fault
+            setProtectLevel(protectLevel_ - 1);
+            quietUntil_ = now + std::chrono::seconds(60);
+        }
+        return;
+    }
+    if (fps < kLowFps) {
+        if (lowSince_.time_since_epoch().count() == 0)
+            lowSince_ = now;
+        // gave quality back and the game dropped again: return to the safer level, wait longer
+        if (recoverWatchUntil_ > now && protectLevel_ < kMaxProtectLevel) {
+            recoverWatchUntil_ = {};
+            holdTime_ = std::min(holdTime_ * 2, std::chrono::seconds(300));
+            setProtectLevel(protectLevel_ + 1);
+            return;
+        }
+        if (now - lowSince_ > std::chrono::milliseconds(1500) && now > quietUntil_ &&
+            protectLevel_ < kMaxProtectLevel && (gpuShare > 0.08 || gpuMsEma_ <= 0) &&
+            now - levelChangedAt_ > std::chrono::seconds(2)) {
+            probeBaseFps_ = fps;
+            probing_ = true;
+            setProtectLevel(protectLevel_ + 1);
+        }
+        return;
+    }
+    lowSince_ = {};
+    if (protectLevel_ > 0 && fps > kComfortFps && now - levelChangedAt_ > holdTime_) {
+        recoverWatchUntil_ = now + std::chrono::seconds(6);
+        setProtectLevel(protectLevel_ - 1);
     }
 }
 

@@ -8,6 +8,7 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <mutex>
 #include <string>
@@ -35,8 +36,8 @@ fg::Engine* E(jlong h) {
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_io_github_thetrueoneabove_framegen_NativeEngine_##name
 
-JNI_FN(jlong, nativeCreate)(JNIEnv* env, jclass, jstring filesDir, jstring cacheDir) {
-    auto* engine = new fg::Engine(str(env, filesDir), str(env, cacheDir));
+JNI_FN(jlong, nativeCreate)(JNIEnv* env, jclass, jstring filesDir, jstring cacheDir, jboolean lowPriority) {
+    auto* engine = new fg::Engine(str(env, filesDir), str(env, cacheDir), lowPriority == JNI_TRUE);
     std::string err;
     bool ok = false;
     try {
@@ -89,7 +90,8 @@ JNI_FN(jboolean, nativeSetOutput)(JNIEnv* env, jclass, jlong h, jobject surface,
 JNI_FN(void, nativeSetConfig)(JNIEnv*, jclass, jlong h, jint backend, jint multiplier,
                               jfloat lsfgFlowScale, jboolean lsfgPerformance, jboolean allowFp16,
                               jfloat builtinFlowScale, jboolean adaptive, jboolean preRotate,
-                              jboolean vsyncAlign, jboolean bypass) {
+                              jboolean vsyncAlign, jboolean bypass, jint processor,
+                              jboolean protectGame) {
     fg::Config c{};
     c.backend = static_cast<fg::Backend>(backend);
     c.multiplier = multiplier;
@@ -101,6 +103,8 @@ JNI_FN(void, nativeSetConfig)(JNIEnv*, jclass, jlong h, jint backend, jint multi
     c.preRotate = preRotate == JNI_TRUE;
     c.vsyncAlign = vsyncAlign == JNI_TRUE;
     c.bypass = bypass == JNI_TRUE;
+    c.processor = static_cast<fg::Processor>(std::clamp<jint>(processor, 0, 2));
+    c.protectGame = protectGame == JNI_TRUE;
     E(h)->setConfig(c);
 }
 
@@ -118,10 +122,10 @@ JNI_FN(void, nativeStop)(JNIEnv*, jclass, jlong h) {
 
 JNI_FN(void, nativeGetStats)(JNIEnv* env, jclass, jlong h, jfloatArray out) {
     const fg::Stats s = E(h)->stats();
-    const jfloat v[8] = {s.realFps, s.outputFps, s.processMs, static_cast<jfloat>(s.activeBackend),
+    const jfloat v[9] = {s.realFps, s.outputFps, s.processMs, static_cast<jfloat>(s.activeBackend),
                          static_cast<jfloat>(s.multiplier), static_cast<jfloat>(s.width),
-                         static_cast<jfloat>(s.height), s.gpuMs};
-    const jsize n = std::min<jsize>(env->GetArrayLength(out), 8);
+                         static_cast<jfloat>(s.height), s.gpuMs, static_cast<jfloat>(s.protectLevel)};
+    const jsize n = std::min<jsize>(env->GetArrayLength(out), 9);
     env->SetFloatArrayRegion(out, 0, n, v);
 }
 

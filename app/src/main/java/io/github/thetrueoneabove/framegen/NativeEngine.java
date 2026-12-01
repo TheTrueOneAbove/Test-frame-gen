@@ -25,7 +25,7 @@ public final class NativeEngine {
     /** Creates an engine, or returns null (see {@link #lastCreateError()}). */
     public static NativeEngine create(Context context) {
         long h = nativeCreate(context.getFilesDir().getAbsolutePath(),
-                context.getCacheDir().getAbsolutePath());
+                context.getCacheDir().getAbsolutePath(), new Prefs(context).protectGame());
         if (h == 0) {
             lastCreateError = nativeLastCreateError();
             return null;
@@ -51,7 +51,7 @@ public final class NativeEngine {
         if (handle == 0) return;
         nativeSetConfig(handle, p.backend(), p.multiplier(), p.lsfgFlowScale(), p.lsfgPerformance(),
                 p.allowFp16(), p.builtinFlowScale(), p.adaptive(), p.preRotate(), p.vsyncAlign(),
-                bypass);
+                bypass, p.processor(), p.protectGame());
     }
 
     public synchronized void setDisplayRefresh(float hz) {
@@ -66,9 +66,17 @@ public final class NativeEngine {
         if (handle != 0) nativeStop(handle);
     }
 
-    /** realFps, outputFps, processMs, backend (1 LSFG, 2 built-in), frames per real frame, w, h, gpuMs */
+    /** Processors (must match fg::Processor). */
+    public static final int PROCESSOR_GPU = 0;
+    public static final int PROCESSOR_HYBRID = 1;
+    public static final int PROCESSOR_CPU = 2;
+
+    /**
+     * realFps, outputFps, processMs, backend (1 LSFG, 2 built-in, 3 CPU + GPU, 4 CPU),
+     * frames per real frame, w, h, gpuMs, protect level (0 = full settings)
+     */
     public synchronized float[] stats() {
-        float[] out = new float[8];
+        float[] out = new float[9];
         if (handle != 0) nativeGetStats(handle, out);
         return out;
     }
@@ -94,7 +102,7 @@ public final class NativeEngine {
         return nativeHasShaders(context.getFilesDir().getAbsolutePath());
     }
 
-    private static native long nativeCreate(String filesDir, String cacheDir);
+    private static native long nativeCreate(String filesDir, String cacheDir, boolean lowPriority);
     private static native String nativeLastCreateError();
     private static native void nativeDestroy(long h);
     private static native Surface nativeCreateInput(long h, int width, int height);
@@ -102,7 +110,7 @@ public final class NativeEngine {
     private static native void nativeSetConfig(long h, int backend, int multiplier,
             float lsfgFlowScale, boolean lsfgPerformance, boolean allowFp16,
             float builtinFlowScale, boolean adaptive, boolean preRotate, boolean vsyncAlign,
-            boolean bypass);
+            boolean bypass, int processor, boolean protectGame);
     private static native void nativeSetDisplayRefresh(long h, float hz);
     private static native void nativeStart(long h);
     private static native void nativeStop(long h);

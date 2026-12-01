@@ -29,6 +29,7 @@ struct DeviceCaps {
     bool subgroupCompute = false;///< subgroup ops available in compute shaders
     uint32_t subgroupOps = 0;    ///< VkSubgroupFeatureFlags
     bool timestamps = false;     ///< queue supports timestamp queries
+    bool lowPriority = false;    ///< queue created with LOW global priority
     float timestampPeriod = 1.0F;///< ns per timestamp tick
 };
 
@@ -44,6 +45,10 @@ public:
 
     /// @param allowFp16 enable shaderFloat16 when the device supports it
     bool init(bool allowFp16, std::string& err);
+
+    /// Ask for a LOW global queue priority (set before init): the GPU then
+    /// prefers other apps' work - the game - over FrameGen's.
+    bool wantLowPriority = false;
     void destroy();
 
     [[nodiscard]] int32_t findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags want) const;

@@ -37,7 +37,8 @@ final class AiTools implements AiClient.Tools {
     }
 
     static final String[] PRESET_IDS = {"snapdragon_8_elite", "balanced", "max_smoothness", "best_quality",
-        "battery_saver"};
+        "battery_saver", "gpu_heavy_games"};
+    private static final String[] PROCESSORS = {"gpu", "cpu_gpu", "cpu"};
     private static final String[] GENERATORS = {"auto", "lsfg", "builtin"};
     private static final String[] QUALITIES = {"fast", "balanced", "quality"};
     private static final String[] ORIENTATIONS = {"landscape", "portrait", "current"};
@@ -72,7 +73,12 @@ final class AiTools implements AiClient.Tools {
                 + "- Cost drivers, biggest first: capture resolution, LSFG flow scale, LSFG quality mode "
                 + "(performance mode is much cheaper), multiplier. Low base FPS (below ~30) gives poor results; "
                 + "lowering resolution usually helps more than anything else. Phones throttle when hot.\n"
-                + "- Presets: snapdragon_8_elite (Galaxy S25 class: 65% resolution, LSFG performance, flow 50%, "
+                + "- Processor: gpu runs everything on the GPU (needed for LSFG). In GPU-bound games (e.g. "
+                + "Minecraft Java with shaders, or anything whose fps drops a lot when frame generation starts) "
+                + "use cpu_gpu - the CPU does the motion search and the GPU only draws frames - or cpu, which "
+                + "uses no GPU at all. Protect game FPS eases off automatically and gives the game GPU priority. "
+                + "The performance readout's 'protecting game (N)' means it is easing off at level N of 4.\n"
+                + "- Presets: gpu_heavy_games (CPU + GPU processor, 70%, 2x), snapdragon_8_elite (Galaxy S25 class: 65% resolution, LSFG performance, flow 50%, "
                 + "2x), balanced (80%, flow 60%, 2x), max_smoothness (75%, flow 50%, 3x), best_quality "
                 + "(100%, LSFG quality, flow 75%, 2x - needs lots of GPU headroom), battery_saver (50%, flow 35%, "
                 + "2x).\n\n"
@@ -117,6 +123,11 @@ final class AiTools implements AiClient.Tools {
                     .put("pre_rotation", boolProp("Swapchain pre-rotation."))
                     .put("shizuku_orientation", enumProp("Virtual display orientation in Shizuku mode.", ORIENTATIONS))
                     .put("restart_game_on_launch", boolProp("Restart the game when launching in Shizuku mode."))
+                    .put("processor", enumProp("Where frame generation runs: gpu (fastest, needed for LSFG), "
+                            + "cpu_gpu (CPU motion search + light GPU drawing; best for GPU-heavy games), cpu "
+                            + "(no GPU use at all). Applies on the next launch.", PROCESSORS))
+                    .put("protect_game_fps", boolProp("Ease off automatically and give the game GPU priority when "
+                            + "frame generation costs the game frames."))
                     .put("background_color", new JSONObject().put("type", "string").put("description",
                             "Liquid glass background colour: \"aurora\" for the multi-colour default, or a hex "
                                     + "colour like \"#EF4444\". Convert colour names to hex yourself."));
@@ -216,6 +227,8 @@ final class AiTools implements AiClient.Tools {
                 .put("pre_rotation", p.preRotate())
                 .put("shizuku_orientation", ORIENTATIONS[p.orientation()])
                 .put("restart_game_on_launch", p.restartApp())
+                .put("processor", PROCESSORS[p.processor()])
+                .put("protect_game_fps", p.protectGame())
                 .put("theme", p.theme() == Prefs.THEME_AMOLED ? "amoled" : "liquid_glass")
                 .put("background_color", p.backgroundStyle() == Prefs.BG_AURORA ? "aurora"
                         : String.format("#%06X", p.backgroundColor() & 0xFFFFFF))
@@ -298,6 +311,13 @@ final class AiTools implements AiClient.Tools {
                     break;
                 }
                 case "restart_game_on_launch": err = putBool(p, "restartApp", v, changed, "restart on launch"); break;
+                case "processor": {
+                    int pr = indexOf(PROCESSORS, v);
+                    if (pr < 0) err = "expected gpu, cpu_gpu or cpu";
+                    else { p.putInt("processor", pr); changed.add("processor " + v); tuning = true; }
+                    break;
+                }
+                case "protect_game_fps": err = putBool(p, "protectGame", v, changed, "protect game FPS"); tuning |= err == null; break;
                 case "background_color": {
                     if (!(v instanceof String)) {
                         err = "expected \"aurora\" or a hex colour like #EF4444";
