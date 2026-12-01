@@ -34,6 +34,7 @@ add_library(framegen SHARED
     engine/gpu.cpp
     engine/interp.cpp
     engine/presenter.cpp
+    engine/upscaler.cpp
     engine/vkctx.cpp
     engine/vsync.cpp)
 target_compile_definitions(framegen PRIVATE VK_USE_PLATFORM_ANDROID_KHR=1)

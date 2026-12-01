@@ -21,12 +21,16 @@ target_include_directories(lsfgvk PUBLIC ${CPP}/lsfg/common/include ${CPP}/lsfg/
     PRIVATE ${CPP}/lsfg/backend/src)
 target_link_libraries(lsfgvk PRIVATE dxbc)
 
-set(ENGINE ${CPP}/engine/vkctx.cpp ${CPP}/engine/gpu.cpp ${CPP}/engine/gfx.cpp ${CPP}/engine/interp.cpp)
+set(ENGINE ${CPP}/engine/vkctx.cpp ${CPP}/engine/gpu.cpp ${CPP}/engine/gfx.cpp ${CPP}/engine/interp.cpp
+    ${CPP}/engine/upscaler.cpp)
 add_executable(interp_test main.cpp ${ENGINE})
 target_link_libraries(interp_test ${VULKAN_LIB})
 add_executable(lsfg_test lsfg_test.cpp ${ENGINE})
 target_include_directories(lsfg_test PRIVATE ${CPP}/lsfg/backend/src)
 target_link_libraries(lsfg_test lsfgvk dxbc ${VULKAN_LIB})
+
+add_executable(fsr_test fsr_test.cpp ${ENGINE})
+target_link_libraries(fsr_test ${VULKAN_LIB})
 
 # CPU frame generator (no Vulkan needed)
 add_executable(cpu_test cpu_test.cpp ${CPP}/engine/cpuframe.cpp)

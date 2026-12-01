@@ -1,6 +1,7 @@
 // Implemented by PrivilegedService, which Shizuku runs as the shell (or root) user.
 package io.github.thetrueoneabove.framegen;
 
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 
@@ -44,4 +45,17 @@ interface IPrivilegedService {
 
     /** Stops an app (am force-stop) so it re-reads the tuning properties on its next start. */
     String forceStop(String packageName) = 11;
+
+    /** Injects a keyboard event (DeX / Bluetooth keyboard) into the display. */
+    oneway void injectKeyEvent(in KeyEvent event, int displayId) = 12;
+
+    /**
+     * Asks Android's display manager to prefer the given mode on a monitor
+     * ("cmd display set-user-preferred-display-mode W H HZ DISPLAY"). The vendor
+     * (e.g. Samsung DeX) can still cap the refresh rate. Returns null or an error.
+     */
+    String setPreferredDisplayMode(int displayId, int width, int height, float refreshRate) = 13;
+
+    /** Removes the preferred mode set by setPreferredDisplayMode. Returns null or an error. */
+    String clearPreferredDisplayMode(int displayId) = 14;
 }

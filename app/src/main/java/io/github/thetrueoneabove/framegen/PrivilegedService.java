@@ -263,6 +263,49 @@ public class PrivilegedService extends IPrivilegedService.Stub {
         inject(up, displayId);
     }
 
+    @Override
+    public void injectKeyEvent(KeyEvent event, int displayId) {
+        if (event == null) return;
+        // re-create with the original timing so the game sees a real keyboard key
+        KeyEvent copy = new KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(),
+                event.getKeyCode(), event.getRepeatCount(), event.getMetaState(),
+                KeyCharacterMap.VIRTUAL_KEYBOARD, event.getScanCode(),
+                event.getFlags() & ~KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD);
+        inject(copy, displayId);
+    }
+
+    /** "cmd display" refuses anything else; checked again here because the caller is an app. */
+    private static boolean validMode(int displayId, int width, int height, float hz) {
+        return displayId > 0 && width >= 320 && width <= 16384 && height >= 240 && height <= 16384
+                && hz >= 23f && hz <= 500f;
+    }
+
+    @Override
+    public String setPreferredDisplayMode(int displayId, int width, int height, float refreshRate) {
+        if (!validMode(displayId, width, height, refreshRate)) return "Invalid display mode";
+        String rate = String.format(java.util.Locale.US, "%.2f", refreshRate);
+        String out = exec(new String[] {"cmd", "display", "set-user-preferred-display-mode",
+                String.valueOf(width), String.valueOf(height), rate, String.valueOf(displayId)});
+        if (out == null) return "Unable to run cmd display";
+        String t = out.trim();
+        if (t.isEmpty()) return null;
+        String lower = t.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("unknown command") || lower.contains("usage"))
+            return "This Android build has no per-display preferred mode command";
+        if (lower.contains("error") || lower.contains("exception") || lower.contains("invalid")) return t;
+        return null;
+    }
+
+    @Override
+    public String clearPreferredDisplayMode(int displayId) {
+        if (displayId <= 0) return "Invalid display";
+        String out = exec(new String[] {"cmd", "display", "clear-user-preferred-display-mode",
+                String.valueOf(displayId)});
+        if (out == null) return "Unable to run cmd display";
+        String lower = out.trim().toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("error") || lower.contains("exception") ? out.trim() : null;
+    }
+
     private static final java.util.regex.Pattern PACKAGE =
             java.util.regex.Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+");
 

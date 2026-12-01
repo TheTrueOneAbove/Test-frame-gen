@@ -379,6 +379,7 @@ void Engine::renderLoop() {
             stats_.protectLevel = protectLevel_;
             stats_.width = static_cast<int32_t>(backendW_);
             stats_.height = static_cast<int32_t>(backendH_);
+            stats_.upscaled = sessionProcessor_ != Processor::Cpu && presenter_->lastFrameUpscaled() ? 1 : 0;
             realCount_ = 0;
             outCount_ = 0;
             procAccumMs_ = 0;
@@ -1222,8 +1223,10 @@ void Engine::updateEffective() {
         eff.lsfgFlowScale = 0.25F;
         eff.multiplier = std::min(eff.multiplier, 2);
     }
-    if (l >= 3) // the built-in generator is much cheaper than LSFG
+    if (l >= 3) { // the built-in generator is much cheaper than LSFG; plain bilinear scaling
         eff.backend = Backend::Builtin;
+        eff.fsr = false;
+    }
     if (l >= 4) // last resort: show the game's own frames only
         eff.bypass = true;
 
@@ -1237,6 +1240,8 @@ void Engine::updateEffective() {
         genCandidate_ = 0;
     }
     effective_ = eff;
+    if (presenter_)
+        presenter_->setUpscale(eff.fsr, eff.sharpness);
 }
 
 void Engine::setProtectLevel(int level) {

@@ -12,11 +12,11 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 
 ## ⬇ Download
 
-**Phones: [Download FrameGen-v1.5.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.1.apk)**
-(13.7 MB, sha256 `64f1ce276e5617fabd90eec90ecd08d477e2248b421cbd71c2934ebbdb954fd1`)
+**Phones: [Download FrameGen-v1.6.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.6.0.apk)**
+(13.7 MB, sha256 `82297b18dad57400a5642f70eda995b727bd0e9b175583a605f3fec24d601e4e`)
 
-**Meta Quest 3 / 3S: [Download FrameGenVR-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.1.0.apk)**
-(13.7 MB, sha256 `719a48703bc727afc43f46ba0bbe4faf7aa215d593f7ba738e3890762ef42ac4`) - see [FrameGen VR](#framegen-vr-meta-quest-3--3s) below.
+**Meta Quest 3 / 3S: [Download FrameGenVR-v1.2.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.2.0.apk)**
+(13.7 MB, sha256 `0832c71b02914dc156a1749bef6f94a7be3f6822b9fb4cb35615cf50a359c33b`) - see [FrameGen VR](#framegen-vr-meta-quest-3--3s) below.
 
 Open the link on your phone and install the file. If Android asks, allow
 installs from your browser or file manager. The same files are in this repo
@@ -29,6 +29,7 @@ key, so it installs over the previous one. FrameGen VR is a separate app
 
 | Version | APK | Highlights |
 |---|---|---|
+| 1.6.0 | [FrameGen-v1.6.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.6.0.apk) | AMD FSR 1 upscaling, Samsung DeX, S25 + cooler DeX preset |
 | 1.5.1 | [FrameGen-v1.5.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.1.apk) | fix: glass could keep redrawing after moving |
 | 1.5.0 | [FrameGen-v1.5.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.0.apk) | CPU / CPU + GPU frame generation, protect game FPS |
 | 1.4.0 | [FrameGen-v1.4.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.4.0.apk) | glass fixes, background colour |
@@ -37,12 +38,45 @@ key, so it installs over the previous one. FrameGen VR is a separate app
 | 1.1.0 | [FrameGen-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.1.0.apk) | DXBC Lossless.dll support, launcher UI |
 | 1.0.0 | [FrameGen-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.0.0.apk) | first release |
 
-FrameGen VR: [FrameGenVR-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.1.0.apk) (VR-friendly menu),
+FrameGen VR: [FrameGenVR-v1.2.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.2.0.apk) (FSR 1 upscaling),
+[FrameGenVR-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.1.0.apk) (VR-friendly menu),
 [FrameGenVR-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.0.0.apk) (first release).
 
 To publish them all as GitHub releases, open **Actions → Publish releases → Run
 workflow**. Versions that already have a release are skipped. FrameGen VR gets
 its own releases (tags `vr-v1.0.0`, ...).
+
+**New in 1.6.0**
+* **AMD FSR 1 upscaling** (**Tuning → Upscaling**): when the game is captured
+  below your screen resolution, FSR 1's edge-adaptive upscaler (EASU) rebuilds
+  it at screen resolution, and its contrast-adaptive sharpening (RCAS) restores
+  detail (**Sharpness** 0–100 %). It runs in the present pass on generated and
+  real frames, with the GPU and CPU + GPU processors. In Shizuku mode the game
+  itself renders fewer pixels, so a lower **Resolution** plus FSR gives the game
+  more headroom. On the host test FSR beats plain bilinear scaling by 0.8 dB at
+  67 % and 1.4 dB at 50 %. "Protect game FPS" switches it off at its higher
+  levels.
+  * **DLSS and XeSS are not included**: DLSS needs NVIDIA's tensor cores and
+    SDK, and XeSS's SDK is for Windows PC GPUs. Neither can run on a phone, and
+    FrameGen won't put fake labels on another upscaler. FSR 1 is AMD's open
+    (MIT) upscaler that runs on any GPU. FSR 2 / 3 need the game's own depth and
+    motion vectors, which a captured frame doesn't have.
+* **Samsung DeX** (Shizuku mode, see [Samsung DeX](#samsung-dex)):
+  * The game window opens full size on the DeX monitor and can be resized.
+  * The game renders for the monitor's resolution (times **Resolution**),
+    whatever the window size, and FSR scales it to the window.
+  * Mouse clicks and drags reach the game as touches, right click is Back,
+    the wheel scrolls, and keyboard keys go to the game.
+  * **Tuning → Monitor · Samsung DeX** shows the refresh rates Android offers
+    for the monitor, and can ask for the fastest one through Shizuku.
+  * Hover highlights for the mouse, and Samsung's keep-alive settings so the
+    app survives switching between phone and DeX.
+* **Preset "S25 + cooler · DeX 1080p 120 Hz"**: for a Galaxy S25 with an
+  active cooler (e.g. RedMagic Cooler) on a 1080p 120 Hz monitor. The game
+  renders at about 720p (67 %), FSR brings it to 1080p, LSFG performance at
+  flow 60 % and 2x targets 120 fps from 60. GPU processor, protect game FPS on.
+* Every preset below 100 % resolution now turns FSR on.
+* The performance overlay shows **FSR** while frames are being upscaled.
 
 **New in 1.5.1**
 * Fix: a liquid glass panel that moved (scrolling, animations) could, in rare
@@ -153,10 +187,15 @@ its own releases (tags `vr-v1.0.0`, ...).
 > * The assistant's Anthropic and OpenAI-compatible protocols, tool loop,
 >   retries and error handling are tested against a local mock server. It has
 >   not been tried against the live services.
-> * 1.2.0 has been used on a Galaxy S25. 1.3.0 to 1.5.0 have not been run on
+> * 1.2.0 has been used on a Galaxy S25. 1.3.0 to 1.6.0 have not been run on
 >   a physical device yet. The CPU generator is tested on synthetic motion
 >   (recovered vectors, quality vs. ground truth, timing); the glass fixes and
 >   the low-priority GPU queue are covered by tests too. Please report what you see.
+> * FSR 1 runs on lavapipe in `fsr_test`: quality against a real high-res
+>   render, the generated-frame path, pre-rotation and letterbox. DeX
+>   detection, monitor sizing, mouse-to-touch input and the DeX preset are
+>   unit-tested. DeX itself and the 120 Hz request need a Galaxy phone and a
+>   monitor, so they have not been tried on hardware.
 
 | Liquid glass (landscape) | Assistant (portrait) | AMOLED |
 |---|---|---|
@@ -184,6 +223,11 @@ would also add a frame of latency, which causes motion sickness. When a VR game
 drops frames, Quest already re-projects your head movement (time warp). So
 FrameGen VR fixes the *cause* of drops in VR games, and generates frames where
 that is possible: flat games.
+
+**New in FrameGen VR 1.2.0**
+* **AMD FSR 1 upscaling** for flat games (**Tuning → Upscaling**), the same
+  as in FrameGen 1.6.0: lower the resolution so the game renders fewer pixels,
+  and FSR upscales and sharpens it for the panel.
 
 **New in FrameGen VR 1.1.0**
 * **A menu made for the headset**:
@@ -231,7 +275,7 @@ and drain the battery faster.
 **Install and set up**
 1. Turn on Developer mode for the headset in the Meta Horizon phone app, then
    restart the headset.
-2. Install `FrameGenVR-v1.1.0.apk` and the Shizuku app with
+2. Install `FrameGenVR-v1.2.0.apk` and the Shizuku app with
    `adb install <file>.apk` (or SideQuest). Both appear under *Unknown sources*
    in the app library.
 3. Start Shizuku: connect the headset to a computer, allow USB debugging, and
@@ -281,6 +325,35 @@ and drain the battery faster.
    and tap **Launch**. Orientation is set on the **Tuning** page.
 3. Use the **⋮** button for pause, Back, and stop. Stopping moves the game back
    to the normal screen.
+
+## Samsung DeX
+FrameGen works on a DeX monitor in **Shizuku mode**. Open FrameGen on the
+monitor, pick the game and tap **Launch**:
+* The game window opens as large as the monitor allows. You can resize it,
+  and the picture stays sharp because FSR scales to the window.
+* The game renders for the monitor's resolution times **Resolution**, e.g.
+  1280 × 720 at 67 % on a 1080p monitor.
+* Mouse: left click and drag touch the game, right click is Back, and the
+  wheel scrolls. Turn off **Tuning → Shizuku mode → Mouse clicks as touch** for
+  games with their own mouse support. Keyboard keys go to the game, while
+  volume, media and DeX's own shortcuts stay with Android.
+
+**120 Hz on DeX.** FrameGen does everything an app can to get the fastest
+refresh on the monitor:
+* The game window asks Android for the monitor's fastest mode and frame rate.
+* **Request max refresh rate** (in **Tuning → Monitor · Samsung DeX** and in
+  the game's **⋮** menu) goes further through Shizuku. It runs Android's
+  `cmd display set-user-preferred-display-mode` for the monitor, then checks
+  whether the monitor really switched. **Reset** removes the request.
+
+Galaxy owners report that One UI's DeX keeps external monitors at 60 Hz on the
+S25 series, with no refresh option in DeX
+([Samsung Members](https://r1.community.samsung.com/t5/galaxy-s/samsung-dex-limitado-a-60-hz-em-monitor-externo-galaxy-s25/td-p/36711191),
+[Samsung Community](https://eu.community.samsung.com/t5/galaxy-s25-series/dex-120-hz/td-p/12432277)).
+If Android only offers 60 Hz modes for the monitor, the Monitor section says so.
+Shizuku has ADB-level rights, not root, so it can't lift a cap built into One
+UI. Frame generation then fills every refresh the monitor accepts, and adaptive
+pacing never sends more frames than it shows.
 
 ## Assistant (optional)
 Tap the sparkle button at the bottom left. The first time, choose a provider
@@ -348,6 +421,12 @@ to the built-in generator.
 * **Generator:** Auto (LSFG if imported) / LSFG only / Built-in only.
 * **Capture resolution:** 50–100 %. Lower is cheaper. In Shizuku mode this is
   also the game's own render resolution.
+* **Upscaling:** AMD FSR 1 on/off and its sharpness (0–100 %). FSR only works
+  while the capture is smaller than the picture on screen; at 100 % the frame
+  is shown 1:1.
+* **Mouse clicks as touch** (Shizuku mode): mouse and DeX input for touch games.
+* **Monitor · Samsung DeX:** refresh rates of connected monitors, plus Request
+  max refresh rate / Reset (Shizuku).
 * **Adaptive:** never queue more frames than the display can show. It picks
   evenly spaced LSFG frames, or lowers the built-in multiplier, instead of
   letting frames pile up and add latency.
@@ -433,6 +512,22 @@ background move at known speeds.
 | Square 20 px/frame | 19.9, 5.9 (20, 6) | **36.3 dB** | 29.6 dB | 27.3 dB |
 | Square 36 px/frame | 36.0, −10.3 (36, −10) | **30.7 dB** | 27.7 dB | 25.5 dB |
 
+**`fsr_test`** checks FSR 1 as the presenter runs it. It renders a scene with
+hard-edged shapes, thin lines and text-like bars at a low and at the target
+resolution (supersampled), then compares the upscales with the real
+high-resolution render:
+
+| Upscale to 1440 × 810 | Bilinear | FSR EASU | FSR EASU + RCAS 80 % |
+|---|---|---|---|
+| from 960 × 540 (67 %) | 30.60 dB | 31.37 dB | **31.39 dB** |
+| from 720 × 405 (50 %) | 29.35 dB | 30.74 dB | **30.77 dB** |
+
+It also checks three things:
+* The generated-frame path matches the real-frame path exactly. That path
+  runs the warp at source resolution, then FSR.
+* The pre-rotated output matches exactly.
+* The letterbox bars stay black.
+
 **`lsfg_test <Lossless.dll>`** checks the LSFG path:
 * imports the DLL, including DXBC translation when needed;
 * builds every LSFG pipeline and runs real frame generation, scored the same way.
@@ -454,6 +549,7 @@ cmake -S tools/host_test -B /tmp/fg-host -G Ninja \
   -DVULKAN_INCLUDE=$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include
 cmake --build /tmp/fg-host
 VK_ICD_FILENAMES=/path/to/lvp_icd.json /tmp/fg-host/interp_test
+VK_ICD_FILENAMES=/path/to/lvp_icd.json /tmp/fg-host/fsr_test
 VK_ICD_FILENAMES=/path/to/lvp_icd.json /tmp/fg-host/lsfg_test /path/to/Lossless.dll
 ```
 
@@ -471,6 +567,12 @@ pages (phone portrait/landscape, Quest panel) to `app/build/screens/`.
 * Meta Quest: frames can't be added to immersive VR games by any app (see
   [FrameGen VR](#framegen-vr-meta-quest-3--3s)); FrameGen VR tunes them with VR
   Boost and generates frames for flat games.
+* DLSS and XeSS can't run on Android (NVIDIA / Intel hardware and SDKs). FSR
+  2 / 3 need the game's depth and motion vectors. FrameGen uses FSR 1, which
+  only needs the frame.
+* Samsung DeX: One UI decides the monitor's refresh rate. Reportedly it is 60
+  Hz on the S25 series, and no app can raise it without root (see
+  [Samsung DeX](#samsung-dex)).
 * Screen capture and an accessibility overlay are not allowed on Google Play.
   FrameGen is meant to be sideloaded.
 
@@ -486,6 +588,9 @@ pages (phone portrait/landscape, Quest panel) to `app/build/screens/`.
 * **LSFG-Android** by FrankBarretta: the reference Android port that this
   project's design builds on (Android patches for lsfg-vk, and the
   accessibility-overlay approach).
+* **AMD FidelityFX Super Resolution 1** (MIT, Copyright (c) 2021 Advanced
+  Micro Devices, Inc.): EASU and RCAS are ported to GLSL in
+  `app/src/main/cpp/shaders/easu.frag` and `rcas.frag`, with AMD's license notice.
 * **Shizuku** by RikkaApps.
 * **VRTune** by JakkaLakka (MIT): FrameGen VR's VR Boost follows the same
   apply order (stop the game, clear, set, launch) and value conventions for

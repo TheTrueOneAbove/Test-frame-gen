@@ -9,6 +9,7 @@ import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -17,6 +18,7 @@ import android.os.RemoteException;
 import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
@@ -57,6 +59,11 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
     private boolean bypass;
     private boolean launched;
     private SurfaceHolder pendingHolder;
+    /** DeX / external monitor window: resizable, mouse and keyboard */
+    private boolean desktop;
+    /** the current mouse gesture started with the right button (= back) */
+    private boolean rightClick;
+    private DisplayManager.DisplayListener displayListener;
 
     /** The running Shizuku session, if any (main thread only). */
     private static java.lang.ref.WeakReference<VirtualDisplayActivity> active = new java.lang.ref.WeakReference<>(null);
@@ -104,16 +111,20 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
             finish();
             return;
         }
-        switch (prefs.orientation()) {
-            case Prefs.ORIENT_LANDSCAPE:
-                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-                break;
-            case Prefs.ORIENT_PORTRAIT:
-                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
-                break;
-            default:
-                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LOCKED);
-                break;
+        desktop = DexSupport.desktop(this);
+        // a DeX / monitor window is resizable and has no orientation; only phones rotate
+        if (!desktop) {
+            switch (prefs.orientation()) {
+                case Prefs.ORIENT_LANDSCAPE:
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                    break;
+                case Prefs.ORIENT_PORTRAIT:
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+                    break;
+                default:
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LOCKED);
+                    break;
+            }
         }
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -144,6 +155,8 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
             forwardTouch(v, ev);
             return true;
         });
+        // mouse wheel and (in mouse mode) hover go to the game as well
+        surfaceView.setOnGenericMotionListener((v, ev) -> forwardGeneric(v, ev));
         root.addView(surfaceView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -203,6 +216,39 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
         ShizukuHelper.bind(this, ShizukuHelper.TAG_SESSION, connection);
         bound = true;
         active = new java.lang.ref.WeakReference<>(this);
+        watchRefreshRate();
+    }
+
+    /**
+     * Keeps the engine's pacing in step with the monitor: DeX or the user can change its
+     * refresh rate while the game runs (e.g. after "Request max refresh rate").
+     */
+    private void watchRefreshRate() {
+        DisplayManager dm = getSystemService(DisplayManager.class);
+        Display own = getDisplay();
+        if (dm == null || own == null) return;
+        final int ownId = own.getDisplayId();
+        displayListener = new DisplayManager.DisplayListener() {
+            @Override
+            public void onDisplayAdded(int id) {}
+
+            @Override
+            public void onDisplayRemoved(int id) {}
+
+            @Override
+            public void onDisplayChanged(int id) {
+                if (id != ownId || engine == null) return;
+                Display d = dm.getDisplay(id);
+                if (d == null) return;
+                float hz = DisplayUtil.maxRefreshRate(d);
+                if (Math.abs(hz - refreshRate) > 0.5f) {
+                    refreshRate = hz;
+                    engine.setDisplayRefresh(hz);
+                    Log.i(TAG, "display " + id + " refresh now " + hz + " Hz");
+                }
+            }
+        };
+        dm.registerDisplayListener(displayListener, handler);
     }
 
     private void hideSystemBars() {
@@ -224,6 +270,9 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
         pm.getMenu().add(0, 1, 0, bypass ? "Resume frame generation" : "Pause frame generation");
         pm.getMenu().add(0, 2, 1, "Back (to game)");
         pm.getMenu().add(0, 3, 2, "Stop and return game to the screen");
+        Display own = getDisplay();
+        if (own != null && own.getDisplayId() != Display.DEFAULT_DISPLAY)
+            pm.getMenu().add(0, 4, 3, "Request the monitor's max refresh rate");
         pm.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
@@ -236,11 +285,46 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
                 case 3:
                     finish();
                     return true;
+                case 4:
+                    requestMaxRefresh();
+                    return true;
                 default:
                     return false;
             }
         });
         pm.show();
+    }
+
+    private void requestMaxRefresh() {
+        IPrivilegedService s = service;
+        Display d = getDisplay();
+        if (s == null || d == null) return;
+        new Thread(() -> {
+            String msg = DexSupport.requestMaxRefresh(this, s, d.getDisplayId());
+            handler.post(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());
+        }, "refresh-request").start();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (forwardKey(event)) return true;
+        return super.dispatchKeyEvent(event);
+    }
+
+    /** Keyboard keys go to the game; volume, system and DeX (Meta) shortcuts stay with Android. */
+    private boolean forwardKey(KeyEvent ev) {
+        IPrivilegedService s = service;
+        if (s == null || displayId < 0) return false;
+        // volume, media, home and back (handled by the back callback) stay with Android, as do
+        // DeX's Meta-key shortcuts
+        if (ev.isSystem() || ev.isMetaPressed()) return false;
+        try {
+            s.injectKeyEvent(ev, displayId);
+            return true;
+        } catch (RemoteException e) {
+            Log.w(TAG, "key injection failed", e);
+            return false;
+        }
     }
 
     private void sendBack() {
@@ -254,7 +338,68 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
         }
     }
 
+    static boolean isMouse(MotionEvent ev) {
+        return ev.isFromSource(InputDevice.SOURCE_MOUSE)
+                && ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE;
+    }
+
+    /** Mouse clicks as touches (every mobile game understands them); right click = back. */
     private void forwardTouch(View v, MotionEvent ev) {
+        if (isMouse(ev) && prefs.mouseAsTouch()) {
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE)
+                return; // the matching DOWN / UP carries the click
+            if (action == MotionEvent.ACTION_DOWN) {
+                int buttons = ev.getButtonState();
+                rightClick = (buttons & MotionEvent.BUTTON_SECONDARY) != 0
+                        && (buttons & MotionEvent.BUTTON_PRIMARY) == 0;
+                if (rightClick) {
+                    sendBack();
+                    return;
+                }
+            }
+            if (rightClick) {
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) rightClick = false;
+                return;
+            }
+            MotionEvent touch = asTouch(ev);
+            injectMapped(v, touch);
+            touch.recycle();
+            return;
+        }
+        injectMapped(v, ev);
+    }
+
+    /** A mouse event re-made as a finger touch (same pointers, coordinates and timing). */
+    static MotionEvent asTouch(MotionEvent ev) {
+        int n = ev.getPointerCount();
+        MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[n];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[n];
+        for (int i = 0; i < n; i++) {
+            props[i] = new MotionEvent.PointerProperties();
+            ev.getPointerProperties(i, props[i]);
+            props[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            coords[i] = new MotionEvent.PointerCoords();
+            ev.getPointerCoords(i, coords[i]);
+            coords[i].pressure = 1f;
+        }
+        return MotionEvent.obtain(ev.getDownTime(), ev.getEventTime(), ev.getAction(), n, props, coords,
+                ev.getMetaState(), 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+    }
+
+    /** Wheel scrolling (both mouse modes) and hover (mouse mode) for the game. */
+    private boolean forwardGeneric(View v, MotionEvent ev) {
+        if (!ev.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) return false;
+        int action = ev.getActionMasked();
+        boolean scroll = action == MotionEvent.ACTION_SCROLL;
+        boolean hover = action == MotionEvent.ACTION_HOVER_MOVE || action == MotionEvent.ACTION_HOVER_ENTER
+                || action == MotionEvent.ACTION_HOVER_EXIT;
+        if (!scroll && !(hover && !prefs.mouseAsTouch())) return false;
+        injectMapped(v, ev);
+        return true;
+    }
+
+    private void injectMapped(View v, MotionEvent ev) {
         IPrivilegedService s = service;
         if (s == null || displayId < 0 || v.getWidth() == 0 || v.getHeight() == 0) return;
         // Same aspect-fit rule as the native presenter: the picture fills the
@@ -299,8 +444,18 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
         launched = true;
 
         float scale = prefs.renderScalePercent() / 100f;
-        vdWidth = DisplayUtil.even(Math.round(w * scale));
-        vdHeight = DisplayUtil.even(Math.round(h * scale));
+        Display own = getDisplay();
+        if (desktop && own != null) {
+            // DeX / monitor: the game renders for the monitor's resolution (times the scale),
+            // not for the current window size; FSR scales it to the window, whatever its size
+            int[] size = DexSupport.virtualSizeForMonitor(own, scale);
+            boolean portrait = prefs.orientation() == Prefs.ORIENT_PORTRAIT;
+            vdWidth = portrait ? size[1] : size[0];
+            vdHeight = portrait ? size[0] : size[1];
+        } else {
+            vdWidth = DisplayUtil.even(Math.round(w * scale));
+            vdHeight = DisplayUtil.even(Math.round(h * scale));
+        }
         int dpi = Math.max(72, Math.round(getResources().getConfiguration().densityDpi * scale));
         android.view.Surface input = engine.createInput(vdWidth, vdHeight);
         if (input == null) {
@@ -357,6 +512,11 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
     @Override
     protected void onDestroy() {
         if (active.get() == this) active.clear();
+        if (displayListener != null) {
+            DisplayManager dm = getSystemService(DisplayManager.class);
+            if (dm != null) dm.unregisterDisplayListener(displayListener);
+            displayListener = null;
+        }
         if (hud != null) hud.stop();
         if (engine != null) {
             engine.stop();
