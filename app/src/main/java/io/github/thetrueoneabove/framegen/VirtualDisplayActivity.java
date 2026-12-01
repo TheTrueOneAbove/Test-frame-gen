@@ -148,16 +148,42 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         float density = getResources().getDisplayMetrics().density;
-        Button menu = new Button(this);
-        menu.setText("⋮");
-        menu.setTextColor(Color.WHITE);
-        menu.setAlpha(0.45f);
-        menu.setBackgroundColor(0x80000000);
-        menu.setOnClickListener(this::showMenu);
-        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
-                (int) (40 * density), (int) (40 * density), Gravity.TOP | Gravity.END);
-        mlp.setMargins(0, (int) (8 * density), (int) (8 * density), 0);
-        root.addView(menu, mlp);
+        if (BuildConfig.QUEST) {
+            // VR: a large control bar that appears when the ray / hand points at the top of the game
+            new VrControlBar(this, new VrControlBar.Actions() {
+                @Override
+                public boolean generationPaused() {
+                    return bypass;
+                }
+
+                @Override
+                public void toggleGeneration() {
+                    bypass = !bypass;
+                    if (engine != null) engine.applySettings(prefs, bypass);
+                }
+
+                @Override
+                public void back() {
+                    sendBack();
+                }
+
+                @Override
+                public void stop() {
+                    finish();
+                }
+            }).attachTo(root, surfaceView);
+        } else {
+            Button menu = new Button(this);
+            menu.setText("⋮");
+            menu.setTextColor(Color.WHITE);
+            menu.setAlpha(0.45f);
+            menu.setBackgroundColor(0x80000000);
+            menu.setOnClickListener(this::showMenu);
+            FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
+                    (int) (40 * density), (int) (40 * density), Gravity.TOP | Gravity.END);
+            mlp.setMargins(0, (int) (8 * density), (int) (8 * density), 0);
+            root.addView(menu, mlp);
+        }
 
         if (prefs.showHud()) {
             TextView text = new TextView(this);

@@ -47,6 +47,22 @@ final class UiKit {
         return Math.round(v * dp);
     }
 
+    /**
+     * FrameGen VR: panels are read at arm's length and aimed at with a controller ray or a
+     * hand, so hit targets and text set in code are 20% larger there (1x on phones).
+     */
+    static final float VR = BuildConfig.QUEST ? 1.2f : 1f;
+
+    /** Size of something you point at. */
+    int target(float dpValue) {
+        return px(dpValue * VR);
+    }
+
+    /** Text size set in code. */
+    static float sp(float spValue) {
+        return spValue * VR;
+    }
+
     int color(int res) {
         return ctx.getColor(res);
     }
@@ -156,7 +172,7 @@ final class UiKit {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(px(56));
+        row.setMinimumHeight(target(56));
         row.setPadding(px(16), px(12), px(12), px(12));
         ImageView icon = new ImageView(ctx);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(px(22), px(22));
@@ -187,6 +203,7 @@ final class UiKit {
         if (click != null) {
             row.setForeground(ctx.getDrawable(attrRes(android.R.attr.selectableItemBackground)));
             row.setOnClickListener(click);
+            Glass.hoverHighlight(row);
         }
         group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -210,6 +227,7 @@ final class UiKit {
         Row r = row(group, 0, title, subtitle, null);
         r.view.setForeground(ctx.getDrawable(attrRes(android.R.attr.selectableItemBackground)));
         r.view.setOnClickListener(v -> sw.toggle());
+        Glass.hoverHighlight(r.view);
         sw.setChecked(value);
         sw.setOnCheckedChangeListener((b, checked) -> l.onValue(checked));
         r.trailing.addView(sw);
@@ -239,6 +257,11 @@ final class UiKit {
         int clamped = Math.max(from, Math.min(to, value));
         s.setValue(clamped - ((clamped - from) % step));
         s.setLabelBehavior(com.google.android.material.slider.LabelFormatter.LABEL_GONE);
+        if (BuildConfig.QUEST) {
+            s.setThumbHeight(target(28));
+            s.setTrackHeight(target(12));
+            s.setMinimumHeight(target(48));
+        }
         s.setTickVisible(false);
         s.addOnChangeListener((sl, x, fromUser) -> v.setText(fmt.apply(Math.round(x))));
         s.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
@@ -289,11 +312,11 @@ final class UiKit {
             b.setId(View.generateViewId());
             ids[i] = b.getId();
             b.setText(items[i]);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp(13));
             b.setMaxLines(1);
             b.setEllipsize(TextUtils.TruncateAt.END);
             b.setPadding(px(6), 0, px(6), 0);
-            g.addView(b, new LinearLayout.LayoutParams(0, px(42), 1));
+            g.addView(b, new LinearLayout.LayoutParams(0, target(42), 1));
         }
         g.check(ids[Math.max(0, Math.min(items.length - 1, selected))]);
         g.addOnButtonCheckedListener((group, id, checked) -> {
@@ -314,9 +337,9 @@ final class UiKit {
                 : new MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        b.setMinHeight(px(38));
-        b.setMinimumHeight(px(38));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp(13));
+        b.setMinHeight(target(38));
+        b.setMinimumHeight(target(38));
         b.setInsetTop(0);
         b.setInsetBottom(0);
         b.setPadding(px(16), 0, px(16), 0);
@@ -336,7 +359,7 @@ final class UiKit {
 
     void addButton(LinearLayout row, MaterialButton b) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                px(38));
+                target(38));
         if (row.getChildCount() > 0) lp.setMarginStart(px(8));
         row.addView(b, lp);
     }
@@ -345,7 +368,7 @@ final class UiKit {
     TextView badge(String text, int colorRes) {
         TextView t = new TextView(ctx);
         t.setText(text);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp(11));
         t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         int c = color(colorRes);
         t.setTextColor(c);
@@ -422,7 +445,7 @@ final class UiKit {
         ctx.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
         s.setForeground(ctx.getDrawable(tv.resourceId));
         Glass.pressable(s);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(44), px(44));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(target(44), target(44));
         lp.setMarginEnd(px(4));
         s.setLayoutParams(lp);
         return s;

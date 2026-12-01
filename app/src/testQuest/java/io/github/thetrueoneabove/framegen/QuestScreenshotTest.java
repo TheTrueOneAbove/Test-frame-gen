@@ -134,6 +134,25 @@ public class QuestScreenshotTest {
         assertEquals("Boost & launch", ((TextView) act.findViewById(R.id.btn_launch)).getText().toString());
         assertTrue(findText(act.findViewById(R.id.page_container), "4 VR games") != null);
         shoot(act, "quest_library_vr");
+        // a controller ray pointing at a tile: it lights up and lifts
+        androidx.recyclerview.widget.RecyclerView grid = act.findViewById(R.id.app_grid);
+        View tile = grid.getChildAt(0);
+        long now = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent hv = android.view.MotionEvent.obtain(now, now,
+                android.view.MotionEvent.ACTION_HOVER_ENTER, tile.getWidth() / 2f, tile.getHeight() / 2f, 0);
+        hv.setSource(android.view.InputDevice.SOURCE_MOUSE);
+        tile.dispatchGenericMotionEvent(hv);
+        // let the tile's 160 ms highlight fade-in run (the test clock only moves when told to)
+        ShadowLooper.idleMainLooper(400, java.util.concurrent.TimeUnit.MILLISECONDS);
+        settle();
+        assertTrue("tile reacts to the pointer", tile.isHovered());
+        // (the lift animation is covered by VrPointerTest; animations are off here)
+        shoot(act, "quest_hover");
+        android.view.MotionEvent ex = android.view.MotionEvent.obtain(now, now + 5,
+                android.view.MotionEvent.ACTION_HOVER_EXIT, tile.getWidth() / 2f, tile.getHeight() / 2f, 0);
+        ex.setSource(android.view.InputDevice.SOURCE_MOUSE);
+        tile.dispatchGenericMotionEvent(ex);
+        settle();
 
         NavigationRailView rail = act.findViewById(R.id.nav_rail);
         rail.setSelectedItemId(R.id.nav_vrboost);

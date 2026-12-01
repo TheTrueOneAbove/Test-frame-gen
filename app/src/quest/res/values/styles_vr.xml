@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FrameGen VR type scale: read at arm's length in the headset (overrides the phone sizes) -->
+<resources>
+    <style name="FgDisplay">
+        <item name="android:textColor">@color/fg_text</item>
+        <item name="android:textSize">31sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">-0.01</item>
+    </style>
+    <style name="FgTitle">
+        <item name="android:textColor">@color/fg_text</item>
+        <item name="android:textSize">23sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="FgCardTitle">
+        <item name="android:textColor">@color/fg_text</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="FgRowTitle">
+        <item name="android:textColor">@color/fg_text</item>
+        <item name="android:textSize">18sp</item>
+    </style>
+    <style name="FgBody">
+        <item name="android:textColor">@color/fg_text_2</item>
+        <item name="android:textSize">15.5sp</item>
+        <item name="android:lineSpacingMultiplier">1.2</item>
+    </style>
+    <style name="FgCaption">
+        <item name="android:textColor">@color/fg_text_2</item>
+        <item name="android:textSize">14.5sp</item>
+        <item name="android:lineSpacingMultiplier">1.2</item>
+    </style>
+    <style name="FgLabel">
+        <item name="android:textColor">@color/fg_text_2</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+    <style name="FgRailLabel" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="FgRailLabelActive" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="FgRailIndicator" parent="Widget.Material3.NavigationRailView.ActiveIndicator">
+        <item name="android:color">#2E5CC8FF</item>
+        <item name="android:width">64dp</item>
+        <item name="android:height">38dp</item>
+    </style>
+</resources>

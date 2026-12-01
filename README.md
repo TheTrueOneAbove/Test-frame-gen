@@ -15,8 +15,8 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 **Phones: [Download FrameGen-v1.5.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.5.1.apk)**
 (13.7 MB, sha256 `64f1ce276e5617fabd90eec90ecd08d477e2248b421cbd71c2934ebbdb954fd1`)
 
-**Meta Quest 3 / 3S: [Download FrameGenVR-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.0.0.apk)**
-(13.7 MB, sha256 `8e44da7a2db93f5d8e1ca7799b7230a8b9d4c1b8b63363942b62e8addbef71aa`) - see [FrameGen VR](#framegen-vr-meta-quest-3--3s) below.
+**Meta Quest 3 / 3S: [Download FrameGenVR-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.1.0.apk)**
+(13.7 MB, sha256 `719a48703bc727afc43f46ba0bbe4faf7aa215d593f7ba738e3890762ef42ac4`) - see [FrameGen VR](#framegen-vr-meta-quest-3--3s) below.
 
 Open the link on your phone and install the file. If Android asks, allow
 installs from your browser or file manager. The same files are in this repo
@@ -37,7 +37,8 @@ key, so it installs over the previous one. FrameGen VR is a separate app
 | 1.1.0 | [FrameGen-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.1.0.apk) | DXBC Lossless.dll support, launcher UI |
 | 1.0.0 | [FrameGen-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.0.0.apk) | first release |
 
-FrameGen VR: [FrameGenVR-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.0.0.apk) (first release).
+FrameGen VR: [FrameGenVR-v1.1.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.1.0.apk) (VR-friendly menu),
+[FrameGenVR-v1.0.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.0.0.apk) (first release).
 
 To publish them all as GitHub releases, open **Actions → Publish releases → Run
 workflow**. Versions that already have a release are skipped. FrameGen VR gets
@@ -184,6 +185,19 @@ drops frames, Quest already re-projects your head movement (time warp). So
 FrameGen VR fixes the *cause* of drops in VR games, and generates frames where
 that is possible: flat games.
 
+**New in FrameGen VR 1.1.0**
+* **A menu made for the headset**:
+  * Everything you can aim at reacts to the controller ray or your hand:
+    tiles and list rows light up, and buttons and tiles lift slightly towards
+    you (a static highlight only if animations are turned off).
+  * Sized for arm's length: about 20 % larger text and hit targets, bigger
+    library tiles, thicker sliders, and a labelled navigation rail.
+  * The background drifts at half speed in the headset, which is calmer in VR.
+* **In-game control bar**: point at the top of a running flat game and a large
+  bar appears with **Pause / Resume frame generation**, **Back** and **Stop**.
+  It hides 3 seconds after you look away, and touches go to the game whenever
+  it is hidden. This replaces the phone app's small menu button.
+
 **New in FrameGen VR 1.0.0**
 * **VR Boost** for immersive VR games (**VR games** tab, **VR Boost** page):
   per-game render settings, applied when the game starts.
@@ -217,7 +231,7 @@ and drain the battery faster.
 **Install and set up**
 1. Turn on Developer mode for the headset in the Meta Horizon phone app, then
    restart the headset.
-2. Install `FrameGenVR-v1.0.0.apk` and the Shizuku app with
+2. Install `FrameGenVR-v1.1.0.apk` and the Shizuku app with
    `adb install <file>.apk` (or SideQuest). Both appear under *Unknown sources*
    in the app library.
 3. Start Shizuku: connect the headset to a computer, allow USB debugging, and
@@ -225,17 +239,18 @@ and drain the battery faster.
    after every reboot.
 4. Open FrameGen VR, go to **Setup** and tap **Grant**.
 
-> **Testing status (FrameGen VR):** it builds, passes lint and 37 unit /
+> **Testing status (FrameGen VR):** it builds, passes lint and 42 unit /
 > screenshot tests. The tests cover the exact property values each profile
-> writes, the reset-then-apply order, the helper's allowlist, and the panel UI
-> at 1280 x 800 dp. It has **not been run on a Quest yet**. Two things only a
+> writes, the reset-then-apply order, the helper's allowlist, the panel UI at
+> 1280 x 800 dp, pointer hover (highlight, lift) and the in-game control bar
+> (appears only for the top of the game, buttons, auto-hide). It has **not been run on a Quest yet**. Two things only a
 > headset can confirm: that Horizon OS lets Shizuku create the private display
 > for flat games, and how much each VR Boost setting helps a given game.
 > Please report what you see.
 
-| VR games tab | VR Boost | VR Boost settings |
+| Pointing at a game (hover) | VR Boost | VR Boost settings |
 |---|---|---|
-| ![VR library](docs/screenshots/vr-library.png) | ![VR Boost](docs/screenshots/vr-boost.png) | ![VR Boost settings](docs/screenshots/vr-boost-settings.png) |
+| ![VR library with a hovered tile](docs/screenshots/vr-hover.png) | ![VR Boost](docs/screenshots/vr-boost.png) | ![VR Boost settings](docs/screenshots/vr-boost-settings.png) |
 
 ## Two ways to run it
 

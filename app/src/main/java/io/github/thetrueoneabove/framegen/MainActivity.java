@@ -489,7 +489,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         GridLayoutManager glm = new GridLayoutManager(this, 4);
         grid.setLayoutManager(glm);
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int span = Math.max(3, (r - l) / ui.px(96));
+            int span = Math.max(3, (r - l) / ui.target(96));
             if (glm.getSpanCount() != span) glm.setSpanCount(span);
         });
         adapter = new AppLibrary.Adapter(app -> {
