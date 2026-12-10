@@ -15,6 +15,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -53,6 +54,7 @@ final class GlassSegmented extends FrameLayout {
     private float pos;
     private boolean dragging;
     private float downX;
+    private VelocityTracker velocity;
     private int shaderW = -1;
 
     private static final FloatPropertyCompat<GlassSegmented> POS =
@@ -210,18 +212,35 @@ final class GlassSegmented extends FrameLayout {
         c.drawRoundRect(rect, tr, tr, thumbEdge);
     }
 
+    /** The option a flick at {@code v} options/s coasts to from {@code p}: v/1000 * d/(1-d), d = 0.99. */
+    static int landing(float p, float v) {
+        return Math.round(p + 0.099f * v);
+    }
+
+    private void endTracking() {
+        if (velocity != null) velocity.recycle();
+        velocity = null;
+    }
+
     // drag the thumb across the options
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
-        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
             downX = ev.getX();
             dragging = false;
-        } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE && !dragging
+            endTracking();
+            velocity = VelocityTracker.obtain();
+        }
+        // an option owns the touch until we intercept, so onTouchEvent misses everything up to here
+        if (velocity != null) velocity.addMovement(ev);
+        if (action == MotionEvent.ACTION_MOVE && !dragging
                 && Math.abs(ev.getX() - downX) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
             dragging = true;
             getParent().requestDisallowInterceptTouchEvent(true);
             return true;
         }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) endTracking();
         return false;
     }
 
@@ -229,6 +248,7 @@ final class GlassSegmented extends FrameLayout {
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         if (!dragging) return super.onTouchEvent(ev);
+        if (velocity != null) velocity.addMovement(ev);
         float seg = (getWidth() - 2 * inset) / items.length;
         float p = Math.max(0f, Math.min(items.length - 1f, (ev.getX() - inset) / seg - 0.5f));
         switch (ev.getActionMasked()) {
@@ -240,11 +260,19 @@ final class GlassSegmented extends FrameLayout {
                 return true;
             case MotionEvent.ACTION_UP:
                 dragging = false;
-                select(Math.round(p), true, true);
-                spring.animateToFinalPosition(selected);
+                float v = 0f;
+                if (velocity != null) {
+                    velocity.computeCurrentVelocity(1000);
+                    v = velocity.getXVelocity() / seg;
+                }
+                endTracking();
+                spring.setStartVelocity(v); // the thumb leaves at the finger's speed, no stall on release
+                select(landing(p, v), true, true);
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 dragging = false;
+                endTracking();
+                spring.setStartVelocity(0f); // a cancelled spring keeps its last velocity
                 spring.animateToFinalPosition(selected);
                 return true;
             default:

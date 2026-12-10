@@ -12,16 +12,17 @@ and runs on Android 14 or newer with a 64-bit (arm64) GPU that supports Vulkan 1
 
 ## ⬇ Download
 
-**Phones: [Download FrameGen-v1.7.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.7.0.apk)**
-(13.7 MB, sha256 `04e103fec9228e06b47db397f1e38462f2e8673cc606366afcc96c25515b6086`)
+**Phones: [Download FrameGen-v1.7.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.7.1.apk)**
+(13.7 MB, sha256 `1b297152304c7909d1ec5bfbbd359364b07e68888503311f46e3c03aa775342a`)
 
 **Meta Quest 3 / 3S: [Download FrameGenVR-v1.3.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGenVR-v1.3.0.apk)**
 (13.7 MB, sha256 `3ddbb16ed80f1a9b8f7ff433bdf17286fd9d4454cdfd39160702c6eb99f2cc28`) - see [FrameGen VR](#framegen-vr-meta-quest-3--3s) below.
 
 Open the link on your phone and install the file. If Android asks, allow
 installs from your browser or file manager. The same files are in this repo
-under [`release/`](release/). Every FrameGen version is signed with the same
-key, so it installs over the previous one. FrameGen VR is a separate app
+under [`release/`](release/). FrameGen 1.0.0 to 1.7.0 are signed with the same
+key, so each installs over the previous one; 1.7.1 uses a new key (see "New in
+1.7.1"). FrameGen VR is a separate app
 (`io.github.thetrueoneabove.framegen.vr`) and can be installed next to it.
 
 **All versions** (every one is also in [`release/`](release/) and on the
@@ -29,6 +30,7 @@ key, so it installs over the previous one. FrameGen VR is a separate app
 
 | Version | APK | Highlights |
 |---|---|---|
+| 1.7.1 | [FrameGen-v1.7.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.7.1.apk) | segmented controls take a flick, new signing key |
 | 1.7.0 | [FrameGen-v1.7.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.7.0.apk) | rebuilt built-in generator, LSFG + CPU |
 | 1.6.1 | [FrameGen-v1.6.1.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.6.1.apk) | redesigned menu: glass dock, animations, fixes |
 | 1.6.0 | [FrameGen-v1.6.0.apk](https://raw.githubusercontent.com/TheTrueOneAbove/Test-frame-gen/main/release/FrameGen-v1.6.0.apk) | AMD FSR 1 upscaling, Samsung DeX, S25 + cooler DeX preset |
@@ -49,6 +51,14 @@ FrameGen VR: [FrameGenVR-v1.3.0.apk](https://raw.githubusercontent.com/TheTrueOn
 To publish them all as GitHub releases, open **Actions → Publish releases → Run
 workflow**. Versions that already have a release are skipped. FrameGen VR gets
 its own releases (tags `vr-v1.0.0`, ...).
+
+**New in 1.7.1**
+* **Segmented controls take a flick.** Letting go of a dragged thumb now carries
+  the finger's speed into the spring and lands where the flick would coast to.
+  Before, it snapped to the nearest option and stalled for a moment first.
+* **New signing key.** This build is signed with a different key than 1.0.0 to
+  1.7.0, so Android will not install it over them: uninstall FrameGen first
+  (this clears its settings).
 
 **New in 1.7.0**
 * **The built-in generator, rebuilt for real games.** A new game-like test
@@ -263,7 +273,7 @@ its own releases (tags `vr-v1.0.0`, ...).
 > * The assistant's Anthropic and OpenAI-compatible protocols, tool loop,
 >   retries and error handling are tested against a local mock server. It has
 >   not been tried against the live services.
-> * 1.2.0 has been used on a Galaxy S25. 1.3.0 to 1.7.0 have not been run on
+> * 1.2.0 has been used on a Galaxy S25. 1.3.0 to 1.7.1 have not been run on
 >   a physical device yet. The CPU generator is tested on synthetic motion
 >   (recovered vectors, quality vs. ground truth, timing); the glass fixes and
 >   the low-priority GPU queue are covered by tests too. Please report what you see.
