@@ -1,0 +1,7 @@
+ghostframe - https://github.com/Lyamon4/ghostframe
+Copyright (c) 2026 Alim (Lyamon4), MIT License (see LICENSE).
+
+shaders/*.wgsl are the upstream sources, kept for reference.
+FrameGen's ../../shaders/ghost_*.comp are hand-made GLSL ports of them
+(push constants in place of uniforms, storage images in place of float
+textures). ghost_compose.comp adds an extrapolation mode that is FrameGen's own.

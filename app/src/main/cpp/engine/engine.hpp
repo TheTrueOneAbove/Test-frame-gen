@@ -3,6 +3,7 @@
 
 #include "capture.hpp"
 #include "cpuframe.hpp"
+#include "ghost.hpp"
 #include "interp.hpp"
 #include "presenter.hpp"
 #include "vkctx.hpp"
@@ -29,7 +30,7 @@
 
 namespace fg {
 
-enum class Backend : int32_t { Auto = 0, Lsfg = 1, Builtin = 2, ZeroFg = 3 };
+enum class Backend : int32_t { Auto = 0, Lsfg = 1, Builtin = 2, ZeroFg = 3, Ghost = 4, Extrap = 5 };
 
 /// Where frame generation runs.
 enum class Processor : int32_t {
@@ -130,6 +131,14 @@ private:
         bool initRecorded = false;
     };
 
+    /// Ghostframe port: interpolation (Ghost) or extrapolation (Extrap); owns its images.
+    struct GhostState {
+        std::unique_ptr<GhostFrame> gen;
+        std::array<VkDescriptorSet, 2> blitSets{};
+        std::array<std::array<VkDescriptorSet, GhostFrame::kMaxOut>, 2> outSets{};
+        bool initRecorded = false;
+    };
+
     /// CPU output: frames written straight into the output window's buffers.
     class CpuPresenter {
     public:
@@ -176,6 +185,7 @@ private:
     bool ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std::string& err);
     bool ensureBuiltin(uint32_t width, uint32_t height, const Config& cfg, std::string& err);
     bool ensureZeroFg(uint32_t width, uint32_t height, std::string& err);
+    bool ensureGhost(uint32_t width, uint32_t height, std::string& err);
     bool finishLsfg(uint32_t width, uint32_t height, size_t generated, const Config& cfg, std::string& err);
     void pace(size_t count, const std::function<VkResult(size_t)>& presentAt);
     void countPresent(VkResult r);
@@ -207,6 +217,8 @@ private:
     BuiltinState builtin_;
     HybridState hybrid_;
     ZeroFgState zerofg_;
+    GhostState ghost_;
+    std::vector<Presenter::Draw> draws_; ///< reused every frame
 
     // processor (fixed for a capture session; chosen in createInput)
     Processor sessionProcessor_ = Processor::Gpu;
@@ -230,6 +242,7 @@ private:
     bool lsfgFailed_ = false;     ///< sticky until config changes
     std::string lsfgError_;
     std::string zerofgError_;     ///< non-empty: ZeroFG failed, sticky until config changes
+    std::string ghostError_;      ///< same for Ghost / Extrap
     int32_t activeBackend_ = 0;
     uint64_t frameIndex_ = 0;     ///< frames fed to the active backend
     uint32_t backendW_ = 0, backendH_ = 0;

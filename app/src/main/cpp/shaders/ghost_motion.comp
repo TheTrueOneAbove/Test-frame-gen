@@ -1,0 +1,180 @@
+#version 450
+// GLSL port of ghostframe's motion.wgsl `search` (MIT, see thirdparty/ghostframe).
+// Bilateral block motion on the grid of the in-between frame: for a block at p,
+// find v such that A at p - v/2 matches B at p + v/2. Coarse to fine; per level
+//   mode 0 (coarsest) exhaustive +-range, mode 1 seeds from the coarser level,
+//   mode 2 propagation from the 8 neighbours (3D recursive search).
+// One 64-thread workgroup per 8x8 block: 8 candidates per round, 8 threads each.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, r32f) uniform readonly image2D la;
+layout(set = 0, binding = 1, r32f) uniform readonly image2D lb;
+layout(set = 0, binding = 2, rgba16f) uniform readonly image2D prevF;   // this level, previous pass
+layout(set = 0, binding = 3, rgba16f) uniform readonly image2D coarseF; // one level coarser
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D dstF;
+layout(push_constant) uniform PC {
+    ivec2 lsize;   // luma size at this level
+    ivec2 grid;    // block grid at this level
+    ivec2 cgrid;   // block grid one level coarser
+    int mode;
+    int fine;      // last level: also half and quarter pixel steps
+    float lambda;  // smoothness weight
+    int range;     // exhaustive radius (mode 0)
+    int sparse;    // checkerboard-subsample the matching window
+} P;
+
+const int BS = 8;
+const float HALF = 4.0;
+
+shared float wgPart[64];
+shared float wgSums[8];
+
+uint lid;
+vec2 bestV;
+float bestC;
+vec2 center;
+vec2 anchorV;
+
+float lum(bool b, vec2 p) {
+    vec2 q = clamp(p - 0.5, vec2(0.0), vec2(P.lsize - 1));
+    ivec2 i = ivec2(floor(q));
+    vec2 f = q - floor(q);
+    ivec2 j = min(i + 1, P.lsize - 1);
+    float a, bb, c, d;
+    if (b) {
+        a = imageLoad(lb, i).r; bb = imageLoad(lb, ivec2(j.x, i.y)).r;
+        c = imageLoad(lb, ivec2(i.x, j.y)).r; d = imageLoad(lb, j).r;
+    } else {
+        a = imageLoad(la, i).r; bb = imageLoad(la, ivec2(j.x, i.y)).r;
+        c = imageLoad(la, ivec2(i.x, j.y)).r; d = imageLoad(la, j).r;
+    }
+    return mix(mix(a, bb, f.x), mix(c, d, f.x), f.y);
+}
+
+vec2 windowPx(uint k) {
+    int i = int(k);
+    if (P.sparse == 1) {
+        int yr = i / 5;
+        int xr = 2 * (i % 5) + (yr & 1);
+        return vec2(float(xr - 5) + 0.5, float(yr - 5) + 0.5);
+    }
+    return vec2(float(i % 10 - 5) + 0.5, float(i / 10 - 5) + 0.5);
+}
+
+vec2 fetchPrev(ivec2 g) { return imageLoad(prevF, clamp(g, ivec2(0), P.grid - 1)).rg; }
+vec2 fetchCoarse(ivec2 g) { return imageLoad(coarseF, clamp(g, ivec2(0), P.cgrid - 1)).rg; }
+
+void evalBatch(vec2 c[8], int m) {
+    uint slot = lid / 8u;
+    uint lane = lid % 8u;
+    uint npix = P.sparse == 1 ? 50u : 100u;
+    float s = 0.0;
+    if (int(slot) < m) {
+        vec2 h = 0.5 * c[slot];
+        for (uint k = lane; k < npix; k += 8u) {
+            vec2 q = center + windowPx(k);
+            s += abs(lum(false, q - h) - lum(true, q + h));
+        }
+    }
+    wgPart[lid] = s;
+    barrier();
+    if (lane == 0u) {
+        float t = 0.0;
+        for (uint j = 0u; j < 8u; j++) t += wgPart[lid + j];
+        wgSums[slot] = t;
+    }
+    barrier();
+    float invN = 1.0 / float(npix);
+    for (int i = 0; i < m; i++) {
+        vec2 v = c[i];
+        // smoothness toward neighbourhood / coarse vector; tiny bias to zero motion
+        float cost = wgSums[i] * invN + P.lambda * length(v - anchorV);
+        if (all(equal(v, vec2(0.0)))) cost *= 0.97;
+        if (cost < bestC) { bestC = cost; bestV = v; }
+    }
+}
+
+void refine(float st) {
+    vec2 b = bestV;
+    vec2 c[8] = vec2[8](b + vec2(-st, -st), b + vec2(0.0, -st), b + vec2(st, -st), b + vec2(-st, 0.0),
+                        b + vec2(st, 0.0), b + vec2(-st, st), b + vec2(0.0, st), b + vec2(st, st));
+    evalBatch(c, 8);
+}
+
+void trySeeds(vec2 seeds[10], int n) {
+    vec2 list[10];
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        bool dup = false;
+        for (int j = 0; j < k; j++)
+            if (all(lessThan(abs(list[j] - seeds[i]), vec2(1e-3)))) dup = true;
+        if (!dup) { list[k] = seeds[i]; k++; }
+    }
+    vec2 a[8], b[8];
+    for (int i = 0; i < 8; i++) { a[i] = list[i]; b[i] = vec2(0.0); }
+    b[0] = list[8];
+    b[1] = list[9];
+    evalBatch(a, min(k, 8));
+    if (k > 8) evalBatch(b, k - 8);
+}
+
+void main() {
+    ivec2 g = ivec2(gl_WorkGroupID.xy);
+    lid = gl_LocalInvocationIndex;
+    center = vec2(g * BS) + HALF;
+    bestC = 1e9;
+    bestV = vec2(0.0);
+    vec2 seeds[10];
+    for (int i = 0; i < 10; i++) seeds[i] = vec2(0.0);
+
+    if (P.mode == 0) {
+        anchorV = vec2(0.0);
+        int side = 2 * P.range + 1;
+        int total = side * side;
+        for (int base = 0; base < total; base += 8) {
+            vec2 c[8];
+            for (int j = 0; j < 8; j++) {
+                int i = base + j;
+                c[j] = vec2(float(i % side - P.range), float(i / side - P.range));
+            }
+            evalBatch(c, min(8, total - base));
+        }
+        refine(0.5);
+    } else if (P.mode == 1) {
+        ivec2 cg = ivec2(floor((center * 0.5) / float(BS)));
+        vec2 up = fetchCoarse(cg) * 2.0;
+        anchorV = up;
+        seeds[0] = up;
+        seeds[1] = vec2(0.0);
+        seeds[2] = fetchCoarse(cg + ivec2(1, 0)) * 2.0;
+        seeds[3] = fetchCoarse(cg + ivec2(-1, 0)) * 2.0;
+        seeds[4] = fetchCoarse(cg + ivec2(0, 1)) * 2.0;
+        seeds[5] = fetchCoarse(cg + ivec2(0, -1)) * 2.0;
+        trySeeds(seeds, 6);
+        refine(1.0);
+        refine(1.0);
+        if (P.fine == 1) { refine(0.5); refine(0.25); }
+    } else {
+        vec2 own = fetchPrev(g);
+        vec2 n[8];
+        int k = 0;
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++)
+                if (x != 0 || y != 0) { n[k] = fetchPrev(g + ivec2(x, y)); k++; }
+        float xs[9], ys[9];
+        xs[0] = own.x; ys[0] = own.y;
+        for (int i = 0; i < 8; i++) { xs[i + 1] = n[i].x; ys[i + 1] = n[i].y; }
+        for (int a = 0; a < 9; a++)
+            for (int b = a + 1; b < 9; b++) {
+                if (xs[b] < xs[a]) { float t = xs[a]; xs[a] = xs[b]; xs[b] = t; }
+                if (ys[b] < ys[a]) { float t = ys[a]; ys[a] = ys[b]; ys[b] = t; }
+            }
+        anchorV = vec2(xs[4], ys[4]);
+        seeds[0] = own;
+        for (int i = 0; i < 8; i++) seeds[i + 1] = n[i];
+        seeds[9] = anchorV;
+        trySeeds(seeds, 10);
+        refine(1.0);
+        if (P.fine == 1) { refine(0.5); refine(0.25); }
+    }
+    if (lid == 0u) imageStore(dstF, g, vec4(bestV, bestC, 0.0));
+}

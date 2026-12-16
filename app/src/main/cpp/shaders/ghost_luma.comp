@@ -1,0 +1,13 @@
+#version 450
+// GLSL port of ghostframe's pyramid.wgsl `luma` (MIT, see thirdparty/ghostframe).
+// Rec. 709 luma of the gamma-encoded frame, full resolution.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D uSrc;
+layout(set = 0, binding = 1, r32f) uniform writeonly image2D uDst;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(uDst)))) return;
+    vec3 c = texelFetch(uSrc, p, 0).rgb;
+    imageStore(uDst, p, vec4(dot(c, vec3(0.2126, 0.7152, 0.0722))));
+}

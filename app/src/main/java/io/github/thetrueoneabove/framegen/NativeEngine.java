@@ -15,6 +15,9 @@ public final class NativeEngine {
     public static final int BACKEND_LSFG = 1;
     public static final int BACKEND_BUILTIN = 2;
     public static final int BACKEND_ZEROFG = 3;
+    public static final int BACKEND_GHOST = 4;
+    /** Ghostframe motion, frames predicted past the newest one (no added latency). */
+    public static final int BACKEND_EXTRAP = 5;
 
     private static String lastCreateError = "";
     private long handle;
@@ -75,7 +78,7 @@ public final class NativeEngine {
     public static final int PROCESSOR_LSFG_CPU = 3;
 
     /**
-     * realFps, outputFps, processMs, backend (1 LSFG, 2 built-in, 3 CPU + GPU, 4 CPU, 5 ZeroFG),
+     * realFps, outputFps, processMs, backend (1 LSFG, 2 built-in, 3 CPU + GPU, 4 CPU, 5 ZeroFG, 6 Ghostframe, 7 Extrapolate),
      * frames per real frame, w, h, gpuMs, protect level (0 = full settings), 1 = FSR upscaling
      */
     public synchronized float[] stats() {
