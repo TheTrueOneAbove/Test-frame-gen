@@ -762,34 +762,36 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         LinearLayout gen = ui.section(p, "Frame generation");
         // Extrapolate is Ghost with "Low latency" on: six segments would truncate on phones
         final MaterialSwitch[] lowLatency = new MaterialSwitch[1];
+        final TextView[] genNote = new TextView[1];
         final boolean extrap = prefs.backend() == NativeEngine.BACKEND_EXTRAP;
+        final int shownGen = extrap ? NativeEngine.BACKEND_GHOST : prefs.backend();
         final GlassSegmented genPick = ui.segmented(gen, "Generator",
-                new String[] {"Auto", "LSFG", "Built-in", "ZeroFG", "Ghost"},
-                extrap ? NativeEngine.BACKEND_GHOST : prefs.backend(), v -> {
-            boolean low = v == NativeEngine.BACKEND_GHOST && lowLatency[0].isChecked();
-            prefs.putInt("backend", low ? NativeEngine.BACKEND_EXTRAP : v);
-            if (v != NativeEngine.BACKEND_GHOST) lowLatency[0].setChecked(false);
+                new String[] {"Auto", "LSFG", "Built-in", "ZeroFG", "Ghost"}, shownGen, v -> {
+            boolean ghost = v == NativeEngine.BACKEND_GHOST;
+            if (!ghost) lowLatency[0].setChecked(false);
+            prefs.putInt("backend", ghost && lowLatency[0].isChecked() ? NativeEngine.BACKEND_EXTRAP : v);
+            genNote[0].setText(generatorNote(v));
+            rowOf(lowLatency[0], gen).setVisibility(ghost ? View.VISIBLE : View.GONE);
             customized();
             pushSettings();
             refresh();
         });
-        lowLatency[0] = ui.toggle(gen, "Low latency", "Ghost predicts frames past the newest one instead of "
-                + "waiting for the next: no added delay, more artifacts on sudden motion", extrap, v -> {
-            int b = prefs.backend();
-            if (v == (b == NativeEngine.BACKEND_EXTRAP)) return; // already in step (programmatic change)
-            if (v) genPick.select(NativeEngine.BACKEND_GHOST, true, false);
+        genNote[0] = ui.paragraph(gen, generatorNote(shownGen));
+        genNote[0].setPadding(ui.px(16), 0, ui.px(16), ui.px(12));
+        // only offered under Ghost, so switching it never changes the generator behind the user's back
+        lowLatency[0] = ui.toggle(gen, "Low latency", "Show new frames right away instead of holding one back. "
+                + "Adds no delay, with more artifacts on sudden motion", extrap, v -> {
+            if (v == (prefs.backend() == NativeEngine.BACKEND_EXTRAP)) return; // programmatic change
             prefs.putInt("backend", v ? NativeEngine.BACKEND_EXTRAP : NativeEngine.BACKEND_GHOST);
             customized();
             pushSettings();
             refresh();
         });
+        rowOf(lowLatency[0], gen).setVisibility(shownGen == NativeEngine.BACKEND_GHOST ? View.VISIBLE : View.GONE);
         ui.toggle(gen, "Adaptive pacing", "Never queue more frames than the display can show",
                 prefs.adaptive(), v -> setBool("adaptive", v));
         ui.toggle(gen, "Performance overlay", "Frame rate, generator and GPU time on screen",
                 prefs.showHud(), v -> setBool("hud", v));
-        ui.footnote(p, "Auto uses LSFG when Lossless.dll is imported, otherwise the built-in generator. "
-                + "ZeroFG needs a Vulkan 1.3 GPU and generates up to 4x; without one the built-in generator is used. "
-                + "Ghost (Ghostframe) matches blocks on any GPU and generates up to 4x.");
 
         LinearLayout cap = ui.section(p, "Capture");
         ui.slider(cap, "Resolution", "Lower is cheaper. In Shizuku mode this is also the game's render "
@@ -1027,6 +1029,28 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             hexField.setText(hex);
             bgSyncing = false;
         }
+    }
+
+    private static String generatorNote(int backend) {
+        switch (backend) {
+            case NativeEngine.BACKEND_LSFG:
+                return "Lossless Scaling's generator, from your own Lossless.dll.";
+            case NativeEngine.BACKEND_BUILTIN:
+                return "Works on every device, with no files to import.";
+            case NativeEngine.BACKEND_ZEROFG:
+                return "Needs a Vulkan 1.3 GPU and generates up to 4x. Without one, the built-in generator is used.";
+            case NativeEngine.BACKEND_GHOST:
+                return "Tracks how each part of the picture moves and draws the frames in between. "
+                        + "Runs on any GPU and generates up to 4x.";
+            default:
+                return "Uses LSFG when Lossless.dll is imported, otherwise the built-in generator.";
+        }
+    }
+
+    /** The settings row (direct child of {@code group}) that holds {@code v}. */
+    private static View rowOf(View v, ViewGroup group) {
+        while (v.getParent() != group) v = (View) v.getParent();
+        return v;
     }
 
     private static String processorNote(int processor) {
