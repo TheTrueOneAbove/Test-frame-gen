@@ -15,7 +15,6 @@ import android.media.projection.MediaProjectionManager;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.util.Log;
 import android.view.Display;
 import android.view.Surface;
 import android.view.WindowManager;
@@ -54,7 +53,7 @@ public final class CaptureService extends Service {
     private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
         @Override
         public void onStop() {
-            Log.i(TAG, "projection stopped");
+            AppLog.i(TAG, "projection stopped");
             stopSelf();
         }
 
@@ -158,7 +157,7 @@ public final class CaptureService extends Service {
                     Toast.LENGTH_LONG).show();
         }
         engine.start();
-        Log.i(TAG, "capture started " + size[0] + "x" + size[1] + " @" + refresh + "Hz");
+        AppLog.i(TAG, "capture started " + size[0] + "x" + size[1] + " @" + refresh + "Hz");
         return START_NOT_STICKY;
     }
 
@@ -183,11 +182,11 @@ public final class CaptureService extends Service {
         }
         virtualDisplay.resize(size[0], size[1], scaledDpi());
         virtualDisplay.setSurface(input);
-        Log.i(TAG, "capture resized to " + size[0] + "x" + size[1]);
+        AppLog.i(TAG, "capture resized to " + size[0] + "x" + size[1]);
     }
 
     private void fail(String message) {
-        Log.e(TAG, message);
+        AppLog.e(TAG, message);
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
         stopSelf();
     }
