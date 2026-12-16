@@ -37,6 +37,7 @@ fg::Engine* E(jlong h) {
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_io_github_thetrueoneabove_framegen_NativeEngine_##name
 
 JNI_FN(jlong, nativeCreate)(JNIEnv* env, jclass, jstring filesDir, jstring cacheDir, jboolean lowPriority) {
+    fg::logSetFile((str(env, filesDir) + "/log.txt").c_str()); // the same file AppLog writes; rotated at app start
     auto* engine = new fg::Engine(str(env, filesDir), str(env, cacheDir), lowPriority == JNI_TRUE);
     std::string err;
     bool ok = false;

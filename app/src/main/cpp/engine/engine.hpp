@@ -242,6 +242,7 @@ private:
     bool lsfgFailed_ = false;     ///< sticky until config changes
     std::string lsfgError_;
     std::string zerofgError_;     ///< non-empty: ZeroFG failed, sticky until config changes
+    uint32_t zfgLogged_ = 0;      ///< ZeroFG frames logged so far (first few only)
     std::string ghostError_;      ///< same for Ghost / Extrap
     int32_t activeBackend_ = 0;
     uint64_t frameIndex_ = 0;     ///< frames fed to the active backend

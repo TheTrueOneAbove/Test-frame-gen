@@ -2,6 +2,8 @@
 package io.github.thetrueoneabove.framegen;
 
 import android.Manifest;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -218,6 +220,11 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             root.post(() -> openAssistant(false));
         }
 
+        if (FrameGenApp.zerofgCrashed) {
+            FrameGenApp.zerofgCrashed = false;
+            root.post(() -> snack("ZeroFG didn't shut down cleanly last time, so it was switched off. "
+                    + "Pick it again to retry, or check Settings > Logs."));
+        }
         if (presetJustApplied) {
             root.post(() -> snack("Applied optimized settings: " + Prefs.PRESET_NAMES[Math.max(0, prefs.preset())]));
         }
@@ -866,6 +873,33 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         } else {
             ui.paragraph(look, "Background colours are available with the Liquid glass theme.");
         }
+
+        LinearLayout logs = ui.section(p, "Logs");
+        ui.paragraph(logs, "What the app and the GPU engine did, this session and the one before. "
+                + "Share it when reporting a problem.");
+        LinearLayout logRow = ui.buttonRow(logs);
+        ui.addButton(logRow, ui.button("View", true, v -> showLogs()));
+        ui.addButton(logRow, ui.button("Copy", false, v -> {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("FrameGen log", AppLog.read()));
+            snack("Log copied");
+        }));
+        ui.addButton(logRow, ui.button("Share", false, v -> startActivity(Intent.createChooser(
+                new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, AppLog.read()),
+                "Share log"))));
+    }
+
+    private void showLogs() {
+        TextView tv = new TextView(this);
+        tv.setText(AppLog.read());
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setTextSize(11);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(ui.px(16), ui.px(8), ui.px(16), ui.px(8));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        sv.post(() -> sv.fullScroll(View.FOCUS_DOWN)); // newest lines last
+        new MaterialAlertDialogBuilder(this).setTitle("Logs").setView(sv)
+                .setPositiveButton("Close", null).show();
     }
 
     // --- background colour ----------------------------------------------------------------

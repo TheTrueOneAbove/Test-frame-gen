@@ -476,6 +476,8 @@ void Engine::destroyBackends() {
     builtin_.interp.reset();
     builtin_ = BuiltinState{};
     destroyHybrid();
+    if (zerofg_.interp)
+        unlink((filesDir_ + "/zerofg_running").c_str()); // clean shutdown
     zerofg_.interp.reset();
     for (int c = 0; c < 2; c++) {
         zerofg_.history[c].destroy(ctx_.device);
@@ -652,10 +654,21 @@ bool Engine::ensureZeroFg(uint32_t width, uint32_t height, std::string& err) {
     ci.capabilities.subgroup_supported_operations = caps.subgroupOps;
     ci.capabilities.shader_float16_supported = ci.capabilities.shader_float16_enabled = caps.fp16;
     ci.frame_context_count = 6; // 3 generated frames x 2 in-flight slots
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(ctx_.phys, &props);
+    // Adreno (S25 / 8 Elite): the Modern path's subgroup-shuffle patch shader hung the whole device.
+    // Compat uses the shared-memory shader instead: slower, but no subgroup ops.
+    const bool qcom = props.vendorID == 0x5143;
+    ci.backend = qcom ? zerofg::Backend::kCompat : zerofg::Backend::kAuto;
+    LOGI("ZeroFG init %ux%u on %s (vendor 0x%x driver 0x%x api %u.%u) subgroup=%u [%u..%u] ops=0x%x fp16=%d backend=%s",
+         width, height, props.deviceName, props.vendorID, props.driverVersion, VK_API_VERSION_MAJOR(props.apiVersion),
+         VK_API_VERSION_MINOR(props.apiVersion), caps.subgroupSize, caps.subgroupMinSize, caps.subgroupMaxSize,
+         caps.subgroupOps, caps.fp16, qcom ? "compat" : "auto");
     zerofg::Status st{};
     auto interp = zerofg::Interpolator::Create(ci, &st);
     if (interp)
         st = interp->Resize(width, height, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_UNORM_PACK32);
+    LOGI("ZeroFG create/resize: %d", static_cast<int>(st));
     if (!interp || st != zerofg::Status::kSuccess) {
         err = st == zerofg::Status::kUnsupported ? "ZeroFG unsupported on this GPU"
                                                  : "ZeroFG error " + std::to_string(static_cast<int>(st));
@@ -682,6 +695,8 @@ bool Engine::ensureZeroFg(uint32_t width, uint32_t height, std::string& err) {
         }
     }
     zerofg_.interp = std::move(interp);
+    // crash marker: still there at next app start means ZeroFG took the device down; the app turns it off
+    std::ofstream(filesDir_ + "/zerofg_running") << width << 'x' << height << '\n';
     backendW_ = width;
     backendH_ = height;
     frameIndex_ = 0;
@@ -1093,6 +1108,10 @@ void Engine::processFrame() {
     const VkSubmitInfo si{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1,
                           .pCommandBuffers = &cmd};
     VkResult r = vkQueueSubmit(ctx_.queue, 1, &si, slot.fence);
+    if (zfgFrames > 0 && zfgLogged_ < 5) // first few ZeroFG frames: the last line before a hang shows how far it got
+        LOGI("ZeroFG frame %u: %d generated, submit=%d", zfgLogged_++, zfgFrames, static_cast<int>(r));
+    else if (r != VK_SUCCESS)
+        LOGE("vkQueueSubmit failed: %d", static_cast<int>(r));
     if (r != VK_SUCCESS) {
         // nothing was submitted: return the frame now
         AImage_delete(slot.image);

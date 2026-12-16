@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <string>
@@ -108,6 +109,7 @@ int main() {
     ci.capabilities.subgroup_supported_operations = ctx.caps.subgroupOps;
     ci.capabilities.shader_float16_supported = ci.capabilities.shader_float16_enabled = ctx.caps.fp16;
     ci.frame_context_count = 3;
+    if (std::getenv("ZEROFG_COMPAT")) ci.backend = zerofg::Backend::kCompat; // the path the app uses on Adreno
     zerofg::Status st{};
     auto zfg = zerofg::Interpolator::Create(ci, &st);
     if (!zfg) { std::fprintf(stderr, "ZeroFG create failed (%d)\n", int(st)); return 1; }

@@ -5,7 +5,12 @@
 
 #ifdef __ANDROID__
 #include <android/log.h>
-#define FG_LOG(prio, ...) __android_log_print(prio, "FrameGen", __VA_ARGS__)
+namespace fg {
+/// Also append every line to this file (synced per line, so it survives a device crash). nullptr: logcat only.
+void logSetFile(const char* path);
+void logWrite(int prio, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+} // namespace fg
+#define FG_LOG(prio, ...) ::fg::logWrite(prio, __VA_ARGS__)
 #define LOGI(...) FG_LOG(ANDROID_LOG_INFO, __VA_ARGS__)
 #define LOGW(...) FG_LOG(ANDROID_LOG_WARN, __VA_ARGS__)
 #define LOGE(...) FG_LOG(ANDROID_LOG_ERROR, __VA_ARGS__)

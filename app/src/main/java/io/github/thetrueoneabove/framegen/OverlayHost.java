@@ -5,7 +5,6 @@ import android.content.Context;
 import android.graphics.PixelFormat;
 import android.hardware.input.InputManager;
 import android.provider.Settings;
-import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.SurfaceHolder;
@@ -103,12 +102,12 @@ final class OverlayHost implements SurfaceHolder.Callback {
         try {
             wm.addView(root, lp);
         } catch (RuntimeException e) {
-            Log.e(TAG, "overlay addView failed", e);
+            AppLog.e(TAG, "overlay addView failed", e);
             if (hud != null) hud.stop();
             root = null;
             return false;
         }
-        Log.i(TAG, "overlay shown, trusted=" + trusted + " alpha=" + alpha);
+        AppLog.i(TAG, "overlay shown, trusted=" + trusted + " alpha=" + alpha);
         return true;
     }
 
@@ -127,7 +126,7 @@ final class OverlayHost implements SurfaceHolder.Callback {
             try {
                 wm.removeViewImmediate(root);
             } catch (RuntimeException e) {
-                Log.w(TAG, "overlay remove failed", e);
+                AppLog.w(TAG, "overlay remove failed", e);
             }
         }
         root = null;
@@ -142,7 +141,7 @@ final class OverlayHost implements SurfaceHolder.Callback {
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         if (!engine.setOutput(holder.getSurface(), refreshRate))
-            Log.e(TAG, "engine could not attach to the overlay surface");
+            AppLog.e(TAG, "engine could not attach to the overlay surface");
     }
 
     @Override

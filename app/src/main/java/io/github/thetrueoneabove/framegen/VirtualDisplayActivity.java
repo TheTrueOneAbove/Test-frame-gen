@@ -15,7 +15,6 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.RemoteException;
-import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.InputDevice;
@@ -244,7 +243,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
                 if (Math.abs(hz - refreshRate) > 0.5f) {
                     refreshRate = hz;
                     engine.setDisplayRefresh(hz);
-                    Log.i(TAG, "display " + id + " refresh now " + hz + " Hz");
+                    AppLog.i(TAG, "display " + id + " refresh now " + hz + " Hz");
                 }
             }
         };
@@ -322,7 +321,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
             s.injectKeyEvent(ev, displayId);
             return true;
         } catch (RemoteException e) {
-            Log.w(TAG, "key injection failed", e);
+            AppLog.w(TAG, "key injection failed", e);
             return false;
         }
     }
@@ -333,7 +332,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
             try {
                 s.injectKey(KeyEvent.KEYCODE_BACK, displayId);
             } catch (RemoteException e) {
-                Log.w(TAG, "back injection failed", e);
+                AppLog.w(TAG, "back injection failed", e);
             }
         }
     }
@@ -428,7 +427,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
         try {
             s.injectMotion(copy, displayId);
         } catch (RemoteException e) {
-            Log.w(TAG, "touch injection failed", e);
+            AppLog.w(TAG, "touch injection failed", e);
         } finally {
             copy.recycle();
         }
@@ -476,14 +475,14 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
             if (err != null) {
                 Toast.makeText(this, err, Toast.LENGTH_LONG).show();
             }
-            Log.i(TAG, "session started on display " + displayId + " " + vdWidth + "x" + vdHeight);
+            AppLog.i(TAG, "session started on display " + displayId + " " + vdWidth + "x" + vdHeight);
         } catch (RemoteException e) {
             fail("Shizuku service error: " + e.getMessage());
         }
     }
 
     private void fail(String message) {
-        Log.e(TAG, message);
+        AppLog.e(TAG, message);
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
         finish();
     }
