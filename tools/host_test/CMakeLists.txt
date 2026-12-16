@@ -22,7 +22,7 @@ target_include_directories(lsfgvk PUBLIC ${CPP}/lsfg/common/include ${CPP}/lsfg/
 target_link_libraries(lsfgvk PRIVATE dxbc)
 
 set(ENGINE ${CPP}/engine/vkctx.cpp ${CPP}/engine/gpu.cpp ${CPP}/engine/gfx.cpp ${CPP}/engine/interp.cpp
-    ${CPP}/engine/upscaler.cpp)
+    ${CPP}/engine/upscaler.cpp ${CPP}/engine/ghost.cpp)
 add_executable(interp_test main.cpp ${ENGINE})
 target_link_libraries(interp_test ${VULKAN_LIB})
 add_executable(lsfg_test lsfg_test.cpp ${ENGINE})
@@ -45,3 +45,7 @@ set(ZEROFG_VULKAN_HEADERS_DIR ${VULKAN_INCLUDE} CACHE PATH "" FORCE)
 add_subdirectory(${CPP}/thirdparty/zerofg ${CMAKE_BINARY_DIR}/zerofg EXCLUDE_FROM_ALL)
 add_executable(zerofg_test zerofg_test.cpp ${ENGINE})
 target_link_libraries(zerofg_test zerofg ${VULKAN_LIB})
+
+# Ghost / Extrap backends (ghostframe port)
+add_executable(ghost_test ghost_test.cpp ${ENGINE})
+target_link_libraries(ghost_test ${VULKAN_LIB})

@@ -43,6 +43,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.navigation.NavigationBarView;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.snackbar.Snackbar;
 
 import org.json.JSONException;
@@ -587,6 +588,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             case NativeEngine.BACKEND_LSFG: return "LSFG";
             case NativeEngine.BACKEND_BUILTIN: return "Built-in";
             case NativeEngine.BACKEND_ZEROFG: return "ZeroFG";
+            case NativeEngine.BACKEND_GHOST: return "Ghost";
+            case NativeEngine.BACKEND_EXTRAP: return "Extrapolate";
             default: return lsfgImported() ? "LSFG" : "Built-in";
         }
     }
@@ -757,8 +760,25 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 + "and give the game priority on the GPU", prefs.protectGame(), v -> setBool("protectGame", v));
 
         LinearLayout gen = ui.section(p, "Frame generation");
-        ui.segmented(gen, "Generator", new String[] {"Auto", "LSFG", "Built-in", "ZeroFG"}, prefs.backend(), v -> {
-            prefs.putInt("backend", v);
+        // Extrapolate is Ghost with "Low latency" on: six segments would truncate on phones
+        final MaterialSwitch[] lowLatency = new MaterialSwitch[1];
+        final boolean extrap = prefs.backend() == NativeEngine.BACKEND_EXTRAP;
+        final GlassSegmented genPick = ui.segmented(gen, "Generator",
+                new String[] {"Auto", "LSFG", "Built-in", "ZeroFG", "Ghost"},
+                extrap ? NativeEngine.BACKEND_GHOST : prefs.backend(), v -> {
+            boolean low = v == NativeEngine.BACKEND_GHOST && lowLatency[0].isChecked();
+            prefs.putInt("backend", low ? NativeEngine.BACKEND_EXTRAP : v);
+            if (v != NativeEngine.BACKEND_GHOST) lowLatency[0].setChecked(false);
+            customized();
+            pushSettings();
+            refresh();
+        });
+        lowLatency[0] = ui.toggle(gen, "Low latency", "Ghost predicts frames past the newest one instead of "
+                + "waiting for the next: no added delay, more artifacts on sudden motion", extrap, v -> {
+            int b = prefs.backend();
+            if (v == (b == NativeEngine.BACKEND_EXTRAP)) return; // already in step (programmatic change)
+            if (v) genPick.select(NativeEngine.BACKEND_GHOST, true, false);
+            prefs.putInt("backend", v ? NativeEngine.BACKEND_EXTRAP : NativeEngine.BACKEND_GHOST);
             customized();
             pushSettings();
             refresh();
@@ -768,7 +788,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         ui.toggle(gen, "Performance overlay", "Frame rate, generator and GPU time on screen",
                 prefs.showHud(), v -> setBool("hud", v));
         ui.footnote(p, "Auto uses LSFG when Lossless.dll is imported, otherwise the built-in generator. "
-                + "ZeroFG needs a Vulkan 1.3 GPU and generates up to 4x; without one the built-in generator is used.");
+                + "ZeroFG needs a Vulkan 1.3 GPU and generates up to 4x; without one the built-in generator is used. "
+                + "Ghost (Ghostframe) matches blocks on any GPU and generates up to 4x.");
 
         LinearLayout cap = ui.section(p, "Capture");
         ui.slider(cap, "Resolution", "Lower is cheaper. In Shizuku mode this is also the game's render "
@@ -1445,6 +1466,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         ui.row(cr, 0, "lsfg-vk", "PancakeTAS and contributors · LSFG backend (GPL-3.0)", null);
         ui.row(cr, 0, "Lossless Scaling", "THS · shaders come from your own copy", null);
         ui.row(cr, 0, "ZeroFG", "ZeroFG Labs · ZeroFG generator (Apache-2.0 or GPL-2.0-or-later)", null);
+        ui.row(cr, 0, "ghostframe", "Alim (Lyamon4) · Ghost and Extrapolate generators (MIT)", null);
         ui.row(cr, 0, "DXVK DXBC compiler", "Philip Rebohle and contributors (zlib)", null);
         ui.row(cr, 0, "LSFG-Android", "FrankBarretta · Android port reference", null);
         ui.row(cr, 0, "Shizuku", "RikkaApps", null);

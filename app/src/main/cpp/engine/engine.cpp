@@ -359,6 +359,7 @@ void Engine::renderLoop() {
                 lsfgError_.clear();
             }
             zerofgError_.clear();
+            ghostError_.clear();
             presenter_->setPreRotate(cfg.preRotate);
             if (cfg.protectGame != active_.protectGame && !cfg.protectGame)
                 protectLevel_ = 0;
@@ -471,6 +472,7 @@ void Engine::destroyBackends() {
             o.destroy(ctx_.device);
     }
     zerofg_ = ZeroFgState{};
+    ghost_ = GhostState{}; // GhostFrame frees its own images
     if (setPool_ != VK_NULL_HANDLE)
         vkResetDescriptorPool(ctx_.device, setPool_, 0);
     activeBackend_ = 0;
@@ -675,6 +677,33 @@ bool Engine::ensureZeroFg(uint32_t width, uint32_t height, std::string& err) {
     return true;
 }
 
+bool Engine::ensureGhost(uint32_t width, uint32_t height, std::string& err) {
+    if (ghost_.gen && backendW_ == width && backendH_ == height)
+        return true;
+    destroyBackends();
+    auto gen = std::make_unique<GhostFrame>();
+    if (!gen->init(ctx_, cache_, width, height, err))
+        return false;
+    const GfxPipelines& gfx = presenter_->gfx();
+    for (int c = 0; c < 2; c++) {
+        ghost_.blitSets[c] = gfx.makeBlitSet(setPool_, gen->history(c).view, VK_IMAGE_LAYOUT_GENERAL);
+        bool ok = ghost_.blitSets[c] != VK_NULL_HANDLE;
+        for (int k = 0; k < GhostFrame::kMaxOut && ok; k++) {
+            ghost_.outSets[c][k] = gfx.makeBlitSet(setPool_, gen->out(c, k).view, VK_IMAGE_LAYOUT_GENERAL);
+            ok = ghost_.outSets[c][k] != VK_NULL_HANDLE;
+        }
+        if (!ok) {
+            err = "descriptor allocation";
+            return false;
+        }
+    }
+    ghost_.gen = std::move(gen);
+    backendW_ = width;
+    backendH_ = height;
+    frameIndex_ = 0;
+    return true;
+}
+
 bool Engine::ensureBackend(uint32_t width, uint32_t height) {
     const Config& cfg = effective_;
     std::string err;
@@ -724,6 +753,18 @@ bool Engine::ensureBackend(uint32_t width, uint32_t height) {
         LOGE("ZeroFG unavailable: %s", err.c_str());
         destroyBackends(); // drop whatever a failed ensureZeroFg created
     }
+    const bool ghostWanted = cfg.backend == Backend::Ghost || cfg.backend == Backend::Extrap;
+    if (ghostWanted && ghostError_.empty()) {
+        if (ensureGhost(width, height, err)) {
+            activeBackend_ = cfg.backend == Backend::Ghost ? 6 : 7;
+            setStatus(std::string(cfg.backend == Backend::Ghost ? "Ghostframe x" : "Extrapolate x") +
+                      std::to_string(std::clamp(cfg.multiplier, 2, 4)));
+            return true;
+        }
+        ghostError_ = err;
+        LOGE("Ghostframe unavailable: %s", err.c_str());
+        destroyBackends();
+    }
     const bool haveShaders = fileExists(filesDir_ + kShaderCacheName);
     const bool wantLsfg = cfg.backend == Backend::Lsfg || (cfg.backend == Backend::Auto && haveShaders);
     if (wantLsfg && !lsfgFailed_) {
@@ -743,6 +784,8 @@ bool Engine::ensureBackend(uint32_t width, uint32_t height) {
         activeBackend_ = 2;
         if (cfg.backend == Backend::ZeroFg)
             setStatus("Built-in x" + std::to_string(cfg.multiplier) + " (" + zerofgError_ + ")");
+        else if (ghostWanted)
+            setStatus("Built-in x" + std::to_string(cfg.multiplier) + " (" + ghostError_ + ")");
         else if (wantLsfg && lsfgFailed_)
             setStatus("Built-in x" + std::to_string(cfg.multiplier) + " (LSFG unavailable: " + lsfgError_ + ")");
         else
@@ -837,6 +880,9 @@ void Engine::processFrame() {
     const bool useLsfg = activeBackend_ == 1;
     const bool hybrid = activeBackend_ == 3;
     const bool zfg = activeBackend_ == 5;
+    const bool ghost = activeBackend_ == 6 || activeBackend_ == 7;
+    const bool extrap = activeBackend_ == 7;
+    const bool builtin = !useLsfg && !hybrid && !zfg && !ghost;
 
     // Output sequence: generated frames, then the real frame. With "adaptive"
     // on, never queue more frames per real frame than the display can show in
@@ -901,7 +947,7 @@ void Engine::processFrame() {
     }
 
     const int cur = static_cast<int>(frameIndex_ & 1);
-    if (!useLsfg && !hybrid && !zfg && !builtin_.initRecorded) {
+    if (builtin && !builtin_.initRecorded) {
         builtin_.interp->recordInit(cmd);
         builtin_.initRecorded = true;
     }
@@ -928,8 +974,13 @@ void Engine::processFrame() {
         }
         zerofg_.initRecorded = true;
     }
+    if (ghost && !ghost_.initRecorded) {
+        ghost_.gen->recordInit(cmd);
+        ghost_.initRecorded = true;
+    }
     VkImage dst = useLsfg ? lsfg_.instance->sourceImage(*lsfg_.context, frameIndex_).image
                 : zfg ? zerofg_.history[cur].image
+                : ghost ? ghost_.gen->history(cur).image
                 : hybrid ? hybrid_.history[cur].image
                          : builtin_.interp->history(cur).image;
 
@@ -974,8 +1025,23 @@ void Engine::processFrame() {
     memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                   VK_ACCESS_SHADER_READ_BIT);
-    if (!useLsfg && !hybrid && !zfg)
+    if (builtin)
         builtin_.interp->recordAnalysis(cmd, cur, frameIndex_ > 0);
+    int ghostFrames = 0;
+    if (ghost) {
+        const bool gen = !cfg.bypass && frameIndex_ >= 1;
+        ghost_.gen->recordMotion(cmd, cur, gen);
+        if (gen) {
+            // interpolate at k/n between the last two frames, or push the newest one k/n frames ahead
+            const int n = displayable(std::clamp(cfg.multiplier, 2, GhostFrame::kMaxOut + 1));
+            for (int k = 1; k < n; k++)
+                ghost_.gen->recordCompose(cmd, cur, static_cast<int>(slotIndex), k - 1,
+                                          static_cast<float>(k) / static_cast<float>(n), extrap);
+            ghostFrames = n - 1;
+            memoryBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        }
+    }
     int zfgFrames = 0; // generated frames recorded this frame
     if (zfg && !cfg.bypass && frameIndex_ >= 1) {
         const int n = displayable(std::clamp(cfg.multiplier, 2, 4));
@@ -1067,7 +1133,8 @@ void Engine::processFrame() {
         }
     }
 
-    std::vector<Presenter::Draw> draws;
+    std::vector<Presenter::Draw>& draws = draws_;
+    draws.clear();
     const uint32_t w = backendW_, h = backendH_;
     if (!cfg.bypass && useLsfg && frameIndex_ >= 3) {
         // LSFG generated frame i sits at t = (i + 1) / n; pick m evenly spaced ones
@@ -1091,7 +1158,10 @@ void Engine::processFrame() {
     } else if (zfg) {
         for (int k = 0; k < zfgFrames; k++)
             draws.push_back({.warp = false, .set = zerofg_.outSets[slotIndex][k], .contentW = w, .contentH = h});
-    } else if (!cfg.bypass && !useLsfg && !hybrid && frameIndex_ >= 1) {
+    } else if (ghost && !extrap) {
+        for (int k = 0; k < ghostFrames; k++)
+            draws.push_back({.warp = false, .set = ghost_.outSets[slotIndex][k], .contentW = w, .contentH = h});
+    } else if (!cfg.bypass && builtin && frameIndex_ >= 1) {
         const int n = displayable(std::clamp(cfg.multiplier, 2, 8));
         const VkExtent2D fe = builtin_.interp->flowExtent();
         for (int k = 1; k < n; k++) {
@@ -1103,9 +1173,13 @@ void Engine::processFrame() {
     }
     const VkDescriptorSet realSet = useLsfg ? lsfg_.sourceSets[frameIndex_ & 1]
                                     : zfg    ? zerofg_.blitSets[cur]
+                                    : ghost  ? ghost_.blitSets[cur]
                                     : hybrid ? hybrid_.blitSets[cur]
                                              : builtin_.blitSets[cur];
     draws.push_back({.warp = false, .set = realSet, .contentW = w, .contentH = h});
+    if (extrap) // the real frame goes out at once, the predicted ones after it: no frame is held back
+        for (int k = 0; k < ghostFrames; k++)
+            draws.push_back({.warp = false, .set = ghost_.outSets[slotIndex][k], .contentW = w, .contentH = h});
     frameIndex_++;
 
     {

@@ -33,6 +33,7 @@ add_library(framegen SHARED
     engine/gfx.cpp
     engine/gpu.cpp
     engine/interp.cpp
+    engine/ghost.cpp
     engine/presenter.cpp
     engine/upscaler.cpp
     engine/vkctx.cpp

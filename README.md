@@ -518,10 +518,16 @@ to the built-in generator.
   (LSFG when possible, the CPU otherwise), CPU + GPU, or CPU.
 * **Protect game FPS:** eases off automatically when FrameGen costs the game
   frames, and runs FrameGen's GPU work at low priority.
-* **Generator:** Auto (LSFG if imported) / LSFG only / Built-in only / ZeroFG.
+* **Generator:** Auto (LSFG if imported) / LSFG only / Built-in only / ZeroFG / Ghost.
   ZeroFG is the open-source [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG)
   dense-flow generator. It needs a Vulkan 1.3 GPU and generates up to 4x;
   without one FrameGen uses the built-in generator and says why.
+  Ghost is a GLSL port of [ghostframe](https://github.com/Lyamon4/ghostframe):
+  a luma pyramid, a bilateral block search on the in-between frame's grid at
+  reduced resolution, and a per-pixel compose. It runs on any GPU, up to 4x.
+* **Low latency** (with Ghost): predicts frames past the newest one along the
+  same motion field instead of waiting for the next real frame. No frame is
+  held back, so no latency is added; sudden motion shows more artifacts.
 * **Capture resolution:** 50–100 %. Lower is cheaper. In Shizuku mode this is
   also the game's own render resolution.
 * **Upscaling:** AMD FSR 1 on/off and its sharpness (0–100 %). FSR only works
@@ -578,6 +584,7 @@ app/src/main/cpp/engine/  Vulkan engine (capture, interpolator, presenter, pacin
 app/src/main/cpp/lsfg/    lsfg-vk backend port (GPL-3.0) + DXBC import
 app/src/main/cpp/thirdparty/dxbc/  DXVK's DXBC -> SPIR-V compiler (zlib)
 app/src/main/cpp/thirdparty/zerofg/  ZeroFG 1.3.0 generator (Apache-2.0 OR GPL-2.0-or-later)
+app/src/main/cpp/thirdparty/ghostframe/  ghostframe WGSL reference + LICENSE (MIT); GLSL port in shaders/ghost_*.comp
 app/src/main/cpp/shaders/ GLSL for the built-in generator (compiled into generated/)
 tools/                    shader compiler script, host tests (interpolator + LSFG)
 ```
@@ -619,6 +626,11 @@ background move at known speeds.
 **`zerofg_test`** runs ZeroFG through the app's Vulkan context on the 20
 px/frame scene: about 40–42 dB against 30–31 dB for a blend (lavapipe). At 36
 px/frame on 640x360 it falls back to a blend.
+
+**`ghost_test`** runs Ghost and Low latency on the same scene (lavapipe):
+interpolation scores 41–43 dB against 30–31 dB for a blend; extrapolating
+0.25–0.75 frames ahead scores 32–38 dB against 26–30 dB for repeating the
+newest frame.
 
 **`game_test`** runs the built-in generator on game-like content:
 * a textured world with buildings and lit windows;
@@ -723,6 +735,9 @@ pages (phone portrait/landscape, Quest panel) to `app/build/screens/`.
 * **ZeroFG** 1.3.0 by ZeroFG Labs (Apache-2.0 OR GPL-2.0-or-later, used here
   under GPL-2.0-or-later), vendored unmodified in
   `app/src/main/cpp/thirdparty/zerofg` with its license files and ATTRIBUTION.md.
+* **ghostframe** by Alim (Lyamon4) (MIT): its WGSL shaders are ported to GLSL in
+  `app/src/main/cpp/shaders/ghost_*.comp`; the originals and the license are in
+  `app/src/main/cpp/thirdparty/ghostframe`. The extrapolation mode is FrameGen's.
 * **AMD FidelityFX Super Resolution 1** (MIT, Copyright (c) 2021 Advanced
   Micro Devices, Inc.): EASU and RCAS are ported to GLSL in
   `app/src/main/cpp/shaders/easu.frag` and `rcas.frag`, with AMD's license notice.
