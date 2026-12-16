@@ -24,6 +24,17 @@ constexpr const char* kShaderCacheName = "/lsfg_shaders.bin";
 constexpr const char* kPipelineCacheName = "/fg_pipelines.bin";
 constexpr const char* kLsfgPipelineCacheName = "/lsfg_pipelines.bin";
 
+// Status suffix when the chosen generator is skipped because it only runs on the GPU processor.
+const char* gpuOnlyNote(Backend b) {
+    switch (b) {
+    case Backend::Lsfg: return " (LSFG needs the GPU processor)";
+    case Backend::ZeroFg: return " (ZeroFG needs the GPU processor)";
+    case Backend::Ghost: return " (Ghost needs the GPU processor)";
+    case Backend::Extrap: return " (Low latency needs the GPU processor)";
+    default: return "";
+    }
+}
+
 std::vector<uint8_t> readFile(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -736,7 +747,7 @@ bool Engine::ensureBackend(uint32_t width, uint32_t height) {
         if (ensureHybrid(width, height, err)) {
             activeBackend_ = 3;
             setStatus("CPU + GPU x" + std::to_string(cfg.multiplier) +
-                      (cfg.backend == Backend::Lsfg ? " (LSFG needs the GPU processor)" : ""));
+                      gpuOnlyNote(cfg.backend));
             return true;
         }
         activeBackend_ = 0;
@@ -1240,7 +1251,7 @@ void Engine::processFrameCpu(AImage* image) {
     backendW_ = w;
     backendH_ = h;
     setStatus("CPU x" + std::to_string(cfg.multiplier) +
-              (cfg.backend == Backend::Lsfg ? " (LSFG needs the GPU processor)" : ""));
+              gpuOnlyNote(cfg.backend));
 
     int64_t vsyncTs = 0, periodNs = 0;
     if (!vsync_.get(vsyncTs, periodNs))
