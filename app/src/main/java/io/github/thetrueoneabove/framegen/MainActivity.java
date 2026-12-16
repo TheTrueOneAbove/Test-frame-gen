@@ -586,6 +586,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         switch (prefs.backend()) {
             case NativeEngine.BACKEND_LSFG: return "LSFG";
             case NativeEngine.BACKEND_BUILTIN: return "Built-in";
+            case NativeEngine.BACKEND_ZEROFG: return "ZeroFG";
             default: return lsfgImported() ? "LSFG" : "Built-in";
         }
     }
@@ -756,7 +757,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 + "and give the game priority on the GPU", prefs.protectGame(), v -> setBool("protectGame", v));
 
         LinearLayout gen = ui.section(p, "Frame generation");
-        ui.segmented(gen, "Generator", new String[] {"Auto", "LSFG", "Built-in"}, prefs.backend(), v -> {
+        ui.segmented(gen, "Generator", new String[] {"Auto", "LSFG", "Built-in", "ZeroFG"}, prefs.backend(), v -> {
             prefs.putInt("backend", v);
             customized();
             pushSettings();
@@ -766,7 +767,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 prefs.adaptive(), v -> setBool("adaptive", v));
         ui.toggle(gen, "Performance overlay", "Frame rate, generator and GPU time on screen",
                 prefs.showHud(), v -> setBool("hud", v));
-        ui.footnote(p, "Auto uses LSFG when Lossless.dll is imported, otherwise the built-in generator.");
+        ui.footnote(p, "Auto uses LSFG when Lossless.dll is imported, otherwise the built-in generator. "
+                + "ZeroFG needs a Vulkan 1.3 GPU and generates up to 4x; without one the built-in generator is used.");
 
         LinearLayout cap = ui.section(p, "Capture");
         ui.slider(cap, "Resolution", "Lower is cheaper. In Shizuku mode this is also the game's render "
@@ -1442,6 +1444,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         LinearLayout cr = ui.section(p, "Credits");
         ui.row(cr, 0, "lsfg-vk", "PancakeTAS and contributors · LSFG backend (GPL-3.0)", null);
         ui.row(cr, 0, "Lossless Scaling", "THS · shaders come from your own copy", null);
+        ui.row(cr, 0, "ZeroFG", "ZeroFG Labs · ZeroFG generator (Apache-2.0 or GPL-2.0-or-later)", null);
         ui.row(cr, 0, "DXVK DXBC compiler", "Philip Rebohle and contributors (zlib)", null);
         ui.row(cr, 0, "LSFG-Android", "FrankBarretta · Android port reference", null);
         ui.row(cr, 0, "Shizuku", "RikkaApps", null);

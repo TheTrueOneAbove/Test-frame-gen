@@ -43,7 +43,7 @@ final class AiTools implements AiClient.Tools {
         "battery_saver", "gpu_heavy_games", "meta_quest", "galaxy_s25_dex_120hz"};
     /** index = NativeEngine.PROCESSOR_* */
     private static final String[] PROCESSORS = {"gpu", "cpu_gpu", "cpu", "lsfg_cpu"};
-    private static final String[] GENERATORS = {"auto", "lsfg", "builtin"};
+    private static final String[] GENERATORS = {"auto", "lsfg", "builtin", "zerofg"};
     private static final String[] QUALITIES = {"fast", "balanced", "quality"};
     private static final String[] ORIENTATIONS = {"landscape", "portrait", "current"};
     private static final String[] PAGES = BuildConfig.QUEST
@@ -93,8 +93,8 @@ final class AiTools implements AiClient.Tools {
                 + "display can show.\n"
                 + "- Generators: LSFG (Lossless Scaling Frame Generation 3.1, best quality, available only after "
                 + "the user imports Lossless.dll from their own purchased copy of Lossless Scaling on Steam) "
-                + "and Built-in (a lighter motion-compensated interpolator that always works). Auto uses LSFG "
-                + "when imported.\n"
+                + "Built-in (a lighter motion-compensated interpolator that always works) and ZeroFG (open-source "
+                + "dense-flow generator, Vulkan 1.3 GPUs only, up to 4x). Auto uses LSFG when imported.\n"
                 + "- Modes: Shizuku runs the game on a private virtual display (lowest latency, no capture dialog, "
                 + "needs the Shizuku app running and permission granted; the capture resolution is also the "
                 + "game's render resolution). Screen capture uses Android's single-app screen sharing plus an "
@@ -269,7 +269,7 @@ final class AiTools implements AiClient.Tools {
                 .put("display_refresh_hz", Math.round(host.displayRefreshRate()));
         JSONObject s = new JSONObject()
                 .put("mode", p.mode() == Prefs.MODE_SHIZUKU ? "shizuku" : "screen_capture")
-                .put("generator", GENERATORS[Prefs.clamp(p.backend(), 0, 2)])
+                .put("generator", GENERATORS[Prefs.clamp(p.backend(), 0, 3)])
                 .put("multiplier", p.multiplier())
                 .put("render_scale_percent", p.renderScalePercent())
                 .put("fsr_upscaling", p.fsr())
@@ -351,7 +351,7 @@ final class AiTools implements AiClient.Tools {
                 }
                 case "generator": {
                     int g = indexOf(GENERATORS, v);
-                    if (g < 0) err = "expected auto, lsfg or builtin";
+                    if (g < 0) err = "expected auto, lsfg, builtin or zerofg";
                     else { p.putInt("backend", g); changed.add("generator " + v); tuning = true; }
                     break;
                 }

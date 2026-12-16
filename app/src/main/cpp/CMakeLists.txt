@@ -39,5 +39,11 @@ add_library(framegen SHARED
     engine/vsync.cpp)
 target_compile_definitions(framegen PRIVATE VK_USE_PLATFORM_ANDROID_KHR=1)
 target_compile_options(framegen PRIVATE -fvisibility=hidden)
-target_link_libraries(framegen PRIVATE lsfgvk vulkan android log mediandk nativewindow)
+# ZeroFG 1.3.0 (Apache-2.0 OR GPL-2.0-or-later, see thirdparty/zerofg/LICENSE):
+# optional generator, needs a Vulkan 1.3 GPU. Prebuilt SPIR-V, NDK Vulkan headers.
+set(ZEROFG_PREBUILT_SHADERS ON CACHE STRING "" FORCE)
+set(ZEROFG_VULKAN_HEADERS_DIR ${CMAKE_SYSROOT}/usr/include CACHE PATH "" FORCE)
+add_subdirectory(thirdparty/zerofg ${CMAKE_BINARY_DIR}/zerofg EXCLUDE_FROM_ALL)
+
+target_link_libraries(framegen PRIVATE lsfgvk zerofg vulkan android log mediandk nativewindow)
 target_link_options(framegen PRIVATE -Wl,--gc-sections -Wl,-z,max-page-size=16384)

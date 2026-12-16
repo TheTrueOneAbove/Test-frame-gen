@@ -9,6 +9,7 @@
 #include "vsync.hpp"
 
 #include <lsfg-vk-backend/lsfgvk.hpp>
+#include <zerofg/zerofg.h>
 
 #include <android/native_window.h>
 #include <android/performance_hint.h>
@@ -28,7 +29,7 @@
 
 namespace fg {
 
-enum class Backend : int32_t { Auto = 0, Lsfg = 1, Builtin = 2 };
+enum class Backend : int32_t { Auto = 0, Lsfg = 1, Builtin = 2, ZeroFg = 3 };
 
 /// Where frame generation runs.
 enum class Processor : int32_t {
@@ -62,7 +63,7 @@ struct Stats {
     float outputFps = 0;
     float processMs = 0;
     float gpuMs = 0;               ///< GPU time from capture copy to end of generation
-    int32_t activeBackend = 0;     ///< 0 none, 1 LSFG, 2 built-in (GPU), 3 CPU + GPU, 4 CPU
+    int32_t activeBackend = 0;     ///< 0 none, 1 LSFG, 2 built-in (GPU), 3 CPU + GPU, 4 CPU, 5 ZeroFG
     int32_t protectLevel = 0;      ///< 0 = full settings, 1..4 = backing off for the game
     int32_t multiplier = 1;
     int32_t width = 0;
@@ -119,6 +120,16 @@ private:
         float flowScale = 0;
     };
 
+    /// ZeroFG (vendored library): RGBA8 history in, A2B10G10R10 frames out.
+    struct ZeroFgState {
+        std::unique_ptr<zerofg::Interpolator> interp;
+        std::array<GpuImage, 2> history{};
+        std::array<std::array<GpuImage, 3>, 2> out{};  ///< per in-flight slot, up to x4
+        std::array<VkDescriptorSet, 2> blitSets{};
+        std::array<std::array<VkDescriptorSet, 3>, 2> outSets{};
+        bool initRecorded = false;
+    };
+
     /// CPU output: frames written straight into the output window's buffers.
     class CpuPresenter {
     public:
@@ -164,6 +175,7 @@ private:
     bool ensureBackend(uint32_t width, uint32_t height);
     bool ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std::string& err);
     bool ensureBuiltin(uint32_t width, uint32_t height, const Config& cfg, std::string& err);
+    bool ensureZeroFg(uint32_t width, uint32_t height, std::string& err);
     bool finishLsfg(uint32_t width, uint32_t height, size_t generated, const Config& cfg, std::string& err);
     void pace(size_t count, const std::function<VkResult(size_t)>& presentAt);
     void countPresent(VkResult r);
@@ -194,6 +206,7 @@ private:
     LsfgState lsfg_;
     BuiltinState builtin_;
     HybridState hybrid_;
+    ZeroFgState zerofg_;
 
     // processor (fixed for a capture session; chosen in createInput)
     Processor sessionProcessor_ = Processor::Gpu;
@@ -216,6 +229,7 @@ private:
     std::chrono::seconds holdTime_{20};
     bool lsfgFailed_ = false;     ///< sticky until config changes
     std::string lsfgError_;
+    std::string zerofgError_;     ///< non-empty: ZeroFG failed, sticky until config changes
     int32_t activeBackend_ = 0;
     uint64_t frameIndex_ = 0;     ///< frames fed to the active backend
     uint32_t backendW_ = 0, backendH_ = 0;
