@@ -146,6 +146,10 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
     VkPhysicalDevice16BitStorageFeatures s16{
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES};
+    VkPhysicalDeviceSynchronization2Features sync2{
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES};
+    // ZeroFG needs an effective Vulkan 1.3 (instance and device) with synchronization2.
+    const bool v13 = minor >= 3 && instVersion >= VK_API_VERSION_1_3;
     VkPhysicalDeviceFeatures2 f2{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     void** tail = &f2.pNext;
     *tail = &s16;
@@ -157,6 +161,10 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
     if (hasVmmExt) {
         *tail = &vmm;
         tail = &vmm.pNext;
+    }
+    if (v13) {
+        *tail = &sync2;
+        tail = &sync2.pNext;
     }
     vkGetPhysicalDeviceFeatures2(phys, &f2);
 
@@ -195,7 +203,16 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
         *tail = &vmmOn;
         tail = &vmmOn.pNext;
     }
+    VkPhysicalDeviceSynchronization2Features sync2On{
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES,
+        .synchronization2 = sync2.synchronization2};
+    if (v13) {
+        *tail = &sync2On;
+        tail = &sync2On.pNext;
+    }
 
+    caps.v13 = v13;
+    caps.sync2 = v13 && sync2On.synchronization2;
     caps.fp16 = hasF16Ext && f16On.shaderFloat16;
     caps.int8 = hasF16Ext && f16On.shaderInt8;
     caps.int16 = f2On.features.shaderInt16;
@@ -213,11 +230,18 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
 
     VkPhysicalDeviceSubgroupProperties subgroup{
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+    VkPhysicalDeviceSubgroupSizeControlProperties sizeCtl{
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES};
+    if (v13) subgroup.pNext = &sizeCtl;
     VkPhysicalDeviceProperties2 props2{
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &subgroup};
     vkGetPhysicalDeviceProperties2(phys, &props2);
     caps.subgroupCompute = (subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) != 0;
     caps.subgroupOps = subgroup.supportedOperations;
+    caps.subgroupStages = subgroup.supportedStages;
+    caps.subgroupSize = subgroup.subgroupSize;
+    caps.subgroupMinSize = sizeCtl.minSubgroupSize;
+    caps.subgroupMaxSize = sizeCtl.maxSubgroupSize;
 
     const float priority = wantLowPriority ? 0.0F : 1.0F;
     const char* gpExt = nullptr;
@@ -274,9 +298,9 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
     }
 #endif
 
-    LOGI("Vulkan device: %s api=%u.%u fp16=%d extFmt=%d wNoFmt=%d vmm=%d lowPrio=%d",
+    LOGI("Vulkan device: %s api=%u.%u fp16=%d extFmt=%d wNoFmt=%d vmm=%d sync2=%d lowPrio=%d",
          props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion), minor,
-         caps.fp16, caps.extFormats, caps.writeNoFormat, caps.memoryModel, caps.lowPriority);
+         caps.fp16, caps.extFormats, caps.writeNoFormat, caps.memoryModel, caps.sync2, caps.lowPriority);
     return true;
 }
 

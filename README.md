@@ -518,7 +518,10 @@ to the built-in generator.
   (LSFG when possible, the CPU otherwise), CPU + GPU, or CPU.
 * **Protect game FPS:** eases off automatically when FrameGen costs the game
   frames, and runs FrameGen's GPU work at low priority.
-* **Generator:** Auto (LSFG if imported) / LSFG only / Built-in only.
+* **Generator:** Auto (LSFG if imported) / LSFG only / Built-in only / ZeroFG.
+  ZeroFG is the open-source [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG)
+  dense-flow generator. It needs a Vulkan 1.3 GPU and generates up to 4x;
+  without one FrameGen uses the built-in generator and says why.
 * **Capture resolution:** 50–100 %. Lower is cheaper. In Shizuku mode this is
   also the game's own render resolution.
 * **Upscaling:** AMD FSR 1 on/off and its sharpness (0–100 %). FSR only works
@@ -574,6 +577,7 @@ app/src/main/java/...     UI (liquid glass, assistant), capture service, overlay
 app/src/main/cpp/engine/  Vulkan engine (capture, interpolator, presenter, pacing)
 app/src/main/cpp/lsfg/    lsfg-vk backend port (GPL-3.0) + DXBC import
 app/src/main/cpp/thirdparty/dxbc/  DXVK's DXBC -> SPIR-V compiler (zlib)
+app/src/main/cpp/thirdparty/zerofg/  ZeroFG 1.3.0 generator (Apache-2.0 OR GPL-2.0-or-later)
 app/src/main/cpp/shaders/ GLSL for the built-in generator (compiled into generated/)
 tools/                    shader compiler script, host tests (interpolator + LSFG)
 ```
@@ -611,6 +615,10 @@ background move at known speeds.
 |---|---|---|---|---|
 | Square 20 px/frame | 19.9, 5.7 (20, 6) | **42.9 dB** | 29.6 dB | 27.3 dB |
 | Square 36 px/frame | 36.0, −10.1 (36, −10) | **36.0 dB** | 27.7 dB | 25.5 dB |
+
+**`zerofg_test`** runs ZeroFG through the app's Vulkan context on the 20
+px/frame scene: about 40–42 dB against 30–31 dB for a blend (lavapipe). At 36
+px/frame on 640x360 it falls back to a blend.
 
 **`game_test`** runs the built-in generator on game-like content:
 * a textured world with buildings and lit windows;
@@ -712,6 +720,9 @@ pages (phone portrait/landscape, Quest panel) to `app/build/screens/`.
 * **LSFG-Android** by FrankBarretta: the reference Android port that this
   project's design builds on (Android patches for lsfg-vk, and the
   accessibility-overlay approach).
+* **ZeroFG** 1.3.0 by ZeroFG Labs (Apache-2.0 OR GPL-2.0-or-later, used here
+  under GPL-2.0-or-later), vendored unmodified in
+  `app/src/main/cpp/thirdparty/zerofg` with its license files and ATTRIBUTION.md.
 * **AMD FidelityFX Super Resolution 1** (MIT, Copyright (c) 2021 Advanced
   Micro Devices, Inc.): EASU and RCAS are ported to GLSL in
   `app/src/main/cpp/shaders/easu.frag` and `rcas.frag`, with AMD's license notice.

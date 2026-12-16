@@ -358,6 +358,7 @@ void Engine::renderLoop() {
                 lsfgFailed_ = false;
                 lsfgError_.clear();
             }
+            zerofgError_.clear();
             presenter_->setPreRotate(cfg.preRotate);
             if (cfg.protectGame != active_.protectGame && !cfg.protectGame)
                 protectLevel_ = 0;
@@ -463,6 +464,13 @@ void Engine::destroyBackends() {
     builtin_.interp.reset();
     builtin_ = BuiltinState{};
     destroyHybrid();
+    zerofg_.interp.reset();
+    for (int c = 0; c < 2; c++) {
+        zerofg_.history[c].destroy(ctx_.device);
+        for (GpuImage& o : zerofg_.out[c])
+            o.destroy(ctx_.device);
+    }
+    zerofg_ = ZeroFgState{};
     if (setPool_ != VK_NULL_HANDLE)
         vkResetDescriptorPool(ctx_.device, setPool_, 0);
     activeBackend_ = 0;
@@ -610,6 +618,63 @@ bool Engine::ensureBuiltin(uint32_t width, uint32_t height, const Config& cfg, s
     return true;
 }
 
+bool Engine::ensureZeroFg(uint32_t width, uint32_t height, std::string& err) {
+    if (zerofg_.interp && backendW_ == width && backendH_ == height)
+        return true;
+    destroyBackends();
+    const DeviceCaps& caps = ctx_.caps;
+    if (!caps.v13 || !caps.sync2) {
+        err = "ZeroFG needs Vulkan 1.3";
+        return false;
+    }
+    zerofg::CreateInfo ci;
+    ci.vulkan = {ctx_.instance, ctx_.phys, ctx_.device, vkGetInstanceProcAddr};
+    ci.capabilities.effective_api_version = VK_API_VERSION_1_3;
+    ci.capabilities.synchronization2_enabled = caps.sync2;
+    ci.capabilities.shader_storage_image_extended_formats_enabled = caps.extFormats;
+    ci.capabilities.subgroup_size = caps.subgroupSize;
+    ci.capabilities.subgroup_min_size = caps.subgroupMinSize;
+    ci.capabilities.subgroup_max_size = caps.subgroupMaxSize;
+    ci.capabilities.subgroup_supported_stages = caps.subgroupStages;
+    ci.capabilities.subgroup_supported_operations = caps.subgroupOps;
+    ci.capabilities.shader_float16_supported = ci.capabilities.shader_float16_enabled = caps.fp16;
+    ci.frame_context_count = 6; // 3 generated frames x 2 in-flight slots
+    zerofg::Status st{};
+    auto interp = zerofg::Interpolator::Create(ci, &st);
+    if (interp)
+        st = interp->Resize(width, height, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_UNORM_PACK32);
+    if (!interp || st != zerofg::Status::kSuccess) {
+        err = st == zerofg::Status::kUnsupported ? "ZeroFG unsupported on this GPU"
+                                                 : "ZeroFG error " + std::to_string(static_cast<int>(st));
+        return false;
+    }
+    const GfxPipelines& gfx = presenter_->gfx();
+    for (int c = 0; c < 2; c++) {
+        if (!zerofg_.history[c].create(ctx_, width, height, VK_FORMAT_R8G8B8A8_UNORM,
+                                       VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, err))
+            return false;
+        zerofg_.blitSets[c] = gfx.makeBlitSet(setPool_, zerofg_.history[c].view, VK_IMAGE_LAYOUT_GENERAL);
+        bool ok = zerofg_.blitSets[c] != VK_NULL_HANDLE;
+        for (int k = 0; k < 3 && ok; k++) {
+            GpuImage& o = zerofg_.out[c][k];
+            if (!o.create(ctx_, width, height, VK_FORMAT_A2B10G10R10_UNORM_PACK32,
+                          VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, err))
+                return false;
+            zerofg_.outSets[c][k] = gfx.makeBlitSet(setPool_, o.view, VK_IMAGE_LAYOUT_GENERAL);
+            ok = zerofg_.outSets[c][k] != VK_NULL_HANDLE;
+        }
+        if (!ok) {
+            err = "descriptor allocation";
+            return false;
+        }
+    }
+    zerofg_.interp = std::move(interp);
+    backendW_ = width;
+    backendH_ = height;
+    frameIndex_ = 0;
+    return true;
+}
+
 bool Engine::ensureBackend(uint32_t width, uint32_t height) {
     const Config& cfg = effective_;
     std::string err;
@@ -649,6 +714,16 @@ bool Engine::ensureBackend(uint32_t width, uint32_t height) {
         setStatus("CPU + GPU unavailable: " + err);
         return false;
     }
+    if (cfg.backend == Backend::ZeroFg && zerofgError_.empty()) {
+        if (ensureZeroFg(width, height, err)) {
+            activeBackend_ = 5;
+            setStatus("ZeroFG x" + std::to_string(std::clamp(cfg.multiplier, 2, 4)));
+            return true;
+        }
+        zerofgError_ = err;
+        LOGE("ZeroFG unavailable: %s", err.c_str());
+        destroyBackends(); // drop whatever a failed ensureZeroFg created
+    }
     const bool haveShaders = fileExists(filesDir_ + kShaderCacheName);
     const bool wantLsfg = cfg.backend == Backend::Lsfg || (cfg.backend == Backend::Auto && haveShaders);
     if (wantLsfg && !lsfgFailed_) {
@@ -666,7 +741,9 @@ bool Engine::ensureBackend(uint32_t width, uint32_t height) {
     }
     if (ensureBuiltin(width, height, cfg, err)) {
         activeBackend_ = 2;
-        if (wantLsfg && lsfgFailed_)
+        if (cfg.backend == Backend::ZeroFg)
+            setStatus("Built-in x" + std::to_string(cfg.multiplier) + " (" + zerofgError_ + ")");
+        else if (wantLsfg && lsfgFailed_)
             setStatus("Built-in x" + std::to_string(cfg.multiplier) + " (LSFG unavailable: " + lsfgError_ + ")");
         else
             setStatus("Built-in x" + std::to_string(cfg.multiplier));
@@ -759,6 +836,20 @@ void Engine::processFrame() {
     const Config& cfg = effective_;
     const bool useLsfg = activeBackend_ == 1;
     const bool hybrid = activeBackend_ == 3;
+    const bool zfg = activeBackend_ == 5;
+
+    // Output sequence: generated frames, then the real frame. With "adaptive"
+    // on, never queue more frames per real frame than the display can show in
+    // one real-frame interval (extra frames would only pile up in the
+    // swapchain and add latency / judder).
+    int64_t vsyncTs = 0, periodNs = 0;
+    if (!vsync_.get(vsyncTs, periodNs))
+        periodNs = static_cast<int64_t>(1e9 / std::max(1.0F, displayHz_.load()));
+    auto displayable = [&](int n) {
+        if (!cfg.adaptive || intervalNs_ <= 0 || periodNs <= 0)
+            return n;
+        return std::clamp(static_cast<int>(std::lround(intervalNs_ / static_cast<double>(periodNs))), 1, n);
+    };
 
     InFlight& slot = nextSlot();
     const uint32_t slotIndex = static_cast<uint32_t>(&slot - slots_.data());
@@ -810,7 +901,7 @@ void Engine::processFrame() {
     }
 
     const int cur = static_cast<int>(frameIndex_ & 1);
-    if (!useLsfg && !hybrid && !builtin_.initRecorded) {
+    if (!useLsfg && !hybrid && !zfg && !builtin_.initRecorded) {
         builtin_.interp->recordInit(cmd);
         builtin_.initRecorded = true;
     }
@@ -825,7 +916,20 @@ void Engine::processFrame() {
         }
         hybrid_.initRecorded = true;
     }
+    if (zfg && !zerofg_.initRecorded) {
+        for (int c = 0; c < 2; c++) {
+            imageBarrier(cmd, zerofg_.history[c].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_ACCESS_TRANSFER_WRITE_BIT);
+            for (const GpuImage& o : zerofg_.out[c])
+                imageBarrier(cmd, o.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                             VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             VK_ACCESS_SHADER_WRITE_BIT);
+        }
+        zerofg_.initRecorded = true;
+    }
     VkImage dst = useLsfg ? lsfg_.instance->sourceImage(*lsfg_.context, frameIndex_).image
+                : zfg ? zerofg_.history[cur].image
                 : hybrid ? hybrid_.history[cur].image
                          : builtin_.interp->history(cur).image;
 
@@ -870,8 +974,41 @@ void Engine::processFrame() {
     memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                   VK_ACCESS_SHADER_READ_BIT);
-    if (!useLsfg && !hybrid)
+    if (!useLsfg && !hybrid && !zfg)
         builtin_.interp->recordAnalysis(cmd, cur, frameIndex_ > 0);
+    int zfgFrames = 0; // generated frames recorded this frame
+    if (zfg && !cfg.bypass && frameIndex_ >= 1) {
+        const int n = displayable(std::clamp(cfg.multiplier, 2, 4));
+        auto zimg = [&](const GpuImage& g, VkImageUsageFlags usage, uint64_t seq) {
+            zerofg::Image z;
+            z.image = g.image;
+            z.view = g.view;
+            z.layout = VK_IMAGE_LAYOUT_GENERAL;
+            z.format = g.format;
+            z.width = g.width;
+            z.height = g.height;
+            z.usage = usage;
+            z.sequence = seq;
+            return z;
+        };
+        const VkImageUsageFlags hu = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        const VkImageUsageFlags ou = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        for (int k = 1; k < n; k++) {
+            const zerofg::Status st = zerofg_.interp->Interpolate(
+                cmd, slotIndex * 3 + static_cast<uint32_t>(k - 1), zimg(zerofg_.history[1 - cur], hu, frameIndex_),
+                zimg(zerofg_.history[cur], hu, frameIndex_ + 1), static_cast<float>(k) / static_cast<float>(n),
+                zimg(zerofg_.out[slotIndex][k - 1], ou, 0));
+            if (st != zerofg::Status::kSuccess) {
+                // fall back to the built-in generator from the next frame
+                zerofgError_ = "ZeroFG error " + std::to_string(static_cast<int>(st));
+                LOGE("%s", zerofgError_.c_str());
+                break;
+            }
+            zfgFrames = k;
+        }
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+    }
     if (!useLsfg && queryPool_ != VK_NULL_HANDLE)
         vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPool_, queryBase + 1);
     vkEndCommandBuffer(cmd);
@@ -913,18 +1050,6 @@ void Engine::processFrame() {
         }
     }
 
-    // Build the output sequence: generated frames, then the real frame.
-    // With "adaptive" on, never queue more frames per real frame than the
-    // display can show in one real-frame interval (extra frames would only
-    // pile up in the swapchain and add latency / judder).
-    int64_t vsyncTs = 0, periodNs = 0;
-    if (!vsync_.get(vsyncTs, periodNs))
-        periodNs = static_cast<int64_t>(1e9 / std::max(1.0F, displayHz_.load()));
-    auto displayable = [&](int n) {
-        if (!cfg.adaptive || intervalNs_ <= 0 || periodNs <= 0)
-            return n;
-        return std::clamp(static_cast<int>(std::lround(intervalNs_ / static_cast<double>(periodNs))), 1, n);
-    };
 
     if (useLsfg && cfg.adaptive && intervalNs_ > 0) {
         // Generate only as many frames as the display can show; change the
@@ -963,6 +1088,9 @@ void Engine::processFrame() {
                              .flowW = static_cast<float>(f.w), .flowH = static_cast<float>(f.h),
                              .contentW = w, .contentH = h});
         }
+    } else if (zfg) {
+        for (int k = 0; k < zfgFrames; k++)
+            draws.push_back({.warp = false, .set = zerofg_.outSets[slotIndex][k], .contentW = w, .contentH = h});
     } else if (!cfg.bypass && !useLsfg && !hybrid && frameIndex_ >= 1) {
         const int n = displayable(std::clamp(cfg.multiplier, 2, 8));
         const VkExtent2D fe = builtin_.interp->flowExtent();
@@ -974,6 +1102,7 @@ void Engine::processFrame() {
         }
     }
     const VkDescriptorSet realSet = useLsfg ? lsfg_.sourceSets[frameIndex_ & 1]
+                                    : zfg    ? zerofg_.blitSets[cur]
                                     : hybrid ? hybrid_.blitSets[cur]
                                              : builtin_.blitSets[cur];
     draws.push_back({.warp = false, .set = realSet, .contentW = w, .contentH = h});

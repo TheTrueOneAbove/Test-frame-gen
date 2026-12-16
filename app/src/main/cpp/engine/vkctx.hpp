@@ -28,6 +28,10 @@ struct DeviceCaps {
     bool float64 = false;        ///< shaderFloat64 enabled
     bool subgroupCompute = false;///< subgroup ops available in compute shaders
     uint32_t subgroupOps = 0;    ///< VkSubgroupFeatureFlags
+    uint32_t subgroupStages = 0; ///< VkShaderStageFlags with subgroup support
+    uint32_t subgroupSize = 0, subgroupMinSize = 0, subgroupMaxSize = 0; ///< min/max: 0 below 1.3
+    bool v13 = false;            ///< instance and device both at Vulkan 1.3+
+    bool sync2 = false;          ///< synchronization2 enabled
     bool timestamps = false;     ///< queue supports timestamp queries
     bool lowPriority = false;    ///< queue created with LOW global priority
     float timestampPeriod = 1.0F;///< ns per timestamp tick
