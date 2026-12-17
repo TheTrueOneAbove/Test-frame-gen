@@ -64,6 +64,7 @@ final class Hud {
             case 5: backend = "ZeroFG"; break;
             case 6: backend = "Ghostframe"; break;
             case 7: backend = "Extrapolate"; break;
+            case 8: backend = "Pan"; break;
             default: backend = "-";
         }
         String gpu = (int) s[3] == 4 ? "GPU 0 ms"

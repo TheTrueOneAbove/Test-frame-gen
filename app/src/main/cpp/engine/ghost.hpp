@@ -19,6 +19,10 @@ namespace fg {
 /// vector median. compose() builds a full-resolution frame from the field:
 /// interpolated at t between the last two frames, or extrapolated t frames
 /// past the newest one (no frame is held back, so no added latency).
+///
+/// Pan mode (FrameGen) swaps the block search for one global camera shift,
+/// searched coarse to fine on the same pyramid: far cheaper, best on camera
+/// pans and scrolling; objects that move on their own snap to the nearer frame.
 class GhostFrame {
 public:
     static constexpr int kMaxLevels = 6;
@@ -29,7 +33,8 @@ public:
     GhostFrame& operator=(const GhostFrame&) = delete;
     ~GhostFrame() { destroy(); }
 
-    bool init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, uint32_t height, std::string& err);
+    bool init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, uint32_t height, std::string& err,
+              bool pan = false);
     void destroy();
 
     /// Transition every image to GENERAL. Record once before the first frame.
@@ -46,6 +51,7 @@ public:
     [[nodiscard]] const GpuImage& out(int slot, int k) const { return out_[slot & 1][k]; }
     [[nodiscard]] int levels() const { return levels_; }
     [[nodiscard]] int searchLevel() const { return fine_; }
+    [[nodiscard]] bool pan() const { return pan_; }
 
 private:
     struct Pipe {
@@ -61,16 +67,18 @@ private:
     VkDevice device_ = VK_NULL_HANDLE;
     int levels_ = 0;
     int fine_ = 0; ///< finest searched level
+    bool pan_ = false;
     std::array<VkExtent2D, kMaxLevels> size_{};
     std::array<VkExtent2D, kMaxLevels> grid_{};
 
     VkSampler sampler_ = VK_NULL_HANDLE;
-    Pipe luma_, down_, motion_, median_, compose_;
+    Pipe luma_, down_, motion_, median_, compose_, pan_search_, pan_fill_;
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
 
     std::array<GpuImage, 2> history_{};                             // RGBA8 frames
     std::array<std::array<GpuImage, kMaxLevels>, 2> luma_img_{};    // R32F luma pyramid
     std::array<std::array<GpuImage, 2>, kMaxLevels> field_{};       // RGBA16F ping-pong, levels >= fine_
+    std::array<GpuImage, kMaxLevels> pan_cost_{};                   // RGBA32F (cost, v), Pan mode, levels >= fine_
     GpuImage dummy_{};                                              // RGBA16F 1x1 zero
     std::array<std::array<GpuImage, kMaxOut>, 2> out_{};            // RGBA8 generated frames
 
@@ -78,6 +86,8 @@ private:
     std::array<std::array<VkDescriptorSet, kMaxLevels>, 2> downSet_{};
     std::array<std::array<std::array<VkDescriptorSet, 3>, kMaxLevels>, 2> motionSet_{};
     VkDescriptorSet medianSet_ = VK_NULL_HANDLE;
+    std::array<std::array<VkDescriptorSet, kMaxLevels>, 2> panSet_{};
+    VkDescriptorSet panFillSet_ = VK_NULL_HANDLE;
     std::array<std::array<std::array<VkDescriptorSet, kMaxOut>, 2>, 2> composeSet_{}; // [cur][slot][k]
 };
 

@@ -1,0 +1,31 @@
+#version 450
+// Pan (FrameGen): best shift of the finest cost grid, refined to sub-pixel with a
+// parabola fit, written to every cell of the Ghost motion field.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, rgba32f) uniform readonly image2D cost;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D field;
+
+float parabola(float cm, float c0, float cp) {
+    float d = cm - 2.0 * c0 + cp;
+    return d > 1e-6 ? clamp(0.5 * (cm - cp) / d, -0.5, 0.5) : 0.0;
+}
+
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 grid = imageSize(field);
+    if (any(greaterThanEqual(g, grid))) return;
+    ivec2 n = imageSize(cost);
+    ivec2 bi = ivec2(0);
+    float best = 1e9;
+    for (int y = 0; y < n.y; y++)
+        for (int x = 0; x < n.x; x++) {
+            float c = imageLoad(cost, ivec2(x, y)).x;
+            if (c < best) { best = c; bi = ivec2(x, y); }
+        }
+    vec2 v = imageLoad(cost, bi).yz;
+    if (bi.x > 0 && bi.x < n.x - 1)
+        v.x += parabola(imageLoad(cost, bi - ivec2(1, 0)).x, best, imageLoad(cost, bi + ivec2(1, 0)).x);
+    if (bi.y > 0 && bi.y < n.y - 1)
+        v.y += parabola(imageLoad(cost, bi - ivec2(0, 1)).x, best, imageLoad(cost, bi + ivec2(0, 1)).x);
+    imageStore(field, g, vec4(v, 0.0, 0.0));
+}

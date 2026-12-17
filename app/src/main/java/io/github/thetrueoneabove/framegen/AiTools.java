@@ -43,7 +43,7 @@ final class AiTools implements AiClient.Tools {
         "battery_saver", "gpu_heavy_games", "meta_quest", "galaxy_s25_dex_120hz"};
     /** index = NativeEngine.PROCESSOR_* */
     private static final String[] PROCESSORS = {"gpu", "cpu_gpu", "cpu", "lsfg_cpu"};
-    private static final String[] GENERATORS = {"auto", "lsfg", "builtin", "zerofg", "ghost", "extrapolate"};
+    private static final String[] GENERATORS = {"auto", "lsfg", "builtin", "zerofg", "ghost", "extrapolate", "pan"};
     private static final String[] QUALITIES = {"fast", "balanced", "quality"};
     private static final String[] ORIENTATIONS = {"landscape", "portrait", "current"};
     private static final String[] PAGES = BuildConfig.QUEST
@@ -96,7 +96,8 @@ final class AiTools implements AiClient.Tools {
                 + "Built-in (a lighter motion-compensated interpolator that always works) and ZeroFG (open-source "
                 + "dense-flow generator, Vulkan 1.3 GPUs only, up to 4x), Ghost (Ghostframe: block-matching "
                 + "interpolation, any GPU, up to 4x) and Extrapolate (Ghostframe motion pushed past the newest "
-                + "frame: no added latency, more artifacts on sudden motion, up to 4x). Auto uses LSFG when imported.\n"
+                + "frame: no added latency, more artifacts on sudden motion, up to 4x) and Pan (one global camera "
+                + "shift on the Ghostframe pyramid: cheapest, best for camera pans and scrolling, up to 4x). Auto uses LSFG when imported.\n"
                 + "- Modes: Shizuku runs the game on a private virtual display (lowest latency, no capture dialog, "
                 + "needs the Shizuku app running and permission granted; the capture resolution is also the "
                 + "game's render resolution). Screen capture uses Android's single-app screen sharing plus an "
@@ -353,7 +354,7 @@ final class AiTools implements AiClient.Tools {
                 }
                 case "generator": {
                     int g = indexOf(GENERATORS, v);
-                    if (g < 0) err = "expected auto, lsfg, builtin, zerofg, ghost or extrapolate";
+                    if (g < 0) err = "expected auto, lsfg, builtin, zerofg, ghost, extrapolate or pan";
                     else { p.putInt("backend", g); changed.add("generator " + v); tuning = true; }
                     break;
                 }

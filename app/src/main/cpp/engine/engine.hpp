@@ -30,7 +30,7 @@
 
 namespace fg {
 
-enum class Backend : int32_t { Auto = 0, Lsfg = 1, Builtin = 2, ZeroFg = 3, Ghost = 4, Extrap = 5 };
+enum class Backend : int32_t { Auto = 0, Lsfg = 1, Builtin = 2, ZeroFg = 3, Ghost = 4, Extrap = 5, Pan = 6 };
 
 /// Where frame generation runs.
 enum class Processor : int32_t {
@@ -131,7 +131,7 @@ private:
         bool initRecorded = false;
     };
 
-    /// Ghostframe port: interpolation (Ghost) or extrapolation (Extrap); owns its images.
+    /// Ghostframe port: interpolation (Ghost), extrapolation (Extrap) or global shift (Pan); owns its images.
     struct GhostState {
         std::unique_ptr<GhostFrame> gen;
         std::array<VkDescriptorSet, 2> blitSets{};
@@ -185,7 +185,7 @@ private:
     bool ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std::string& err);
     bool ensureBuiltin(uint32_t width, uint32_t height, const Config& cfg, std::string& err);
     bool ensureZeroFg(uint32_t width, uint32_t height, std::string& err);
-    bool ensureGhost(uint32_t width, uint32_t height, std::string& err);
+    bool ensureGhost(uint32_t width, uint32_t height, bool pan, std::string& err);
     bool finishLsfg(uint32_t width, uint32_t height, size_t generated, const Config& cfg, std::string& err);
     void pace(size_t count, const std::function<VkResult(size_t)>& presentAt);
     void countPresent(VkResult r);

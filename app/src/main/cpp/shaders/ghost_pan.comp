@@ -1,0 +1,60 @@
+#version 450
+// Pan (FrameGen, clean-room): one global camera translation between two frames,
+// coarse to fine on the Ghost luma pyramid. One 64-thread workgroup per candidate
+// shift v; it scores A at p - v/2 against B at p + v/2 over the whole level with
+// a truncated L1 (moving objects cap out, so the background wins).
+// Each cost texel holds (cost, v.x, v.y): the next level reads its best v from it.
+// Idea after win-fg's global-motion pre-warp; written from the published method.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) uniform sampler2D la;
+layout(set = 0, binding = 1) uniform sampler2D lb;
+layout(set = 0, binding = 2, rgba32f) uniform readonly image2D prevCost; // one level coarser
+layout(set = 0, binding = 3, rgba32f) uniform writeonly image2D dstCost;
+layout(push_constant) uniform PC {
+    ivec2 lsize;
+    int range;   // candidates are base + [-range, range]^2
+    int seeded;  // 0: base 0 (coarsest level), 1: base = 2 x best of prevCost
+    int step;    // sample every step-th pixel in x and y
+} P;
+
+shared float sCost[64];
+shared float sCount[64];
+
+void main() {
+    uint lid = gl_LocalInvocationID.x;
+    vec2 base = vec2(0.0);
+    if (P.seeded == 1) {
+        ivec2 n = imageSize(prevCost);
+        float best = 1e9;
+        for (int y = 0; y < n.y; y++)
+            for (int x = 0; x < n.x; x++) {
+                vec4 c = imageLoad(prevCost, ivec2(x, y));
+                if (c.x < best) { best = c.x; base = c.yz * 2.0; }
+            }
+    }
+    vec2 v = base + vec2(ivec2(gl_WorkGroupID.xy) - P.range);
+
+    ivec2 ns = (P.lsize + P.step - 1) / P.step;
+    int total = ns.x * ns.y;
+    vec2 inv = 1.0 / vec2(P.lsize);
+    float s = 0.0, cnt = 0.0;
+    for (int i = int(lid); i < total; i += 64) {
+        vec2 p = vec2(ivec2(i % ns.x, i / ns.x) * P.step) + 0.5;
+        vec2 qa = p - 0.5 * v, qb = p + 0.5 * v;
+        if (any(lessThan(min(qa, qb), vec2(0.0))) || any(greaterThanEqual(max(qa, qb), vec2(P.lsize)))) continue;
+        s += min(abs(textureLod(la, qa * inv, 0.0).r - textureLod(lb, qb * inv, 0.0).r), 0.1);
+        cnt += 1.0;
+    }
+    sCost[lid] = s;
+    sCount[lid] = cnt;
+    barrier();
+    for (uint w = 32u; w > 0u; w >>= 1) {
+        if (lid < w) { sCost[lid] += sCost[lid + w]; sCount[lid] += sCount[lid + w]; }
+        barrier();
+    }
+    if (lid == 0u) {
+        // too little overlap: never pick this shift
+        float c = sCount[0] < 0.25 * float(total) ? 1e6 : sCost[0] / sCount[0];
+        imageStore(dstCost, ivec2(gl_WorkGroupID.xy), vec4(c, v, 0.0));
+    }
+}

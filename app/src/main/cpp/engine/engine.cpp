@@ -31,6 +31,7 @@ const char* gpuOnlyNote(Backend b) {
     case Backend::ZeroFg: return " (ZeroFG needs the GPU processor)";
     case Backend::Ghost: return " (Ghost needs the GPU processor)";
     case Backend::Extrap: return " (Low latency needs the GPU processor)";
+    case Backend::Pan: return " (Pan needs the GPU processor)";
     default: return "";
     }
 }
@@ -707,12 +708,12 @@ bool Engine::ensureZeroFg(uint32_t width, uint32_t height, std::string& err) {
     return true;
 }
 
-bool Engine::ensureGhost(uint32_t width, uint32_t height, std::string& err) {
-    if (ghost_.gen && backendW_ == width && backendH_ == height)
+bool Engine::ensureGhost(uint32_t width, uint32_t height, bool pan, std::string& err) {
+    if (ghost_.gen && ghost_.gen->pan() == pan && backendW_ == width && backendH_ == height)
         return true;
     destroyBackends();
     auto gen = std::make_unique<GhostFrame>();
-    if (!gen->init(ctx_, cache_, width, height, err))
+    if (!gen->init(ctx_, cache_, width, height, err, pan))
         return false;
     const GfxPipelines& gfx = presenter_->gfx();
     for (int c = 0; c < 2; c++) {
@@ -783,11 +784,13 @@ bool Engine::ensureBackend(uint32_t width, uint32_t height) {
         LOGE("ZeroFG unavailable: %s", err.c_str());
         destroyBackends(); // drop whatever a failed ensureZeroFg created
     }
-    const bool ghostWanted = cfg.backend == Backend::Ghost || cfg.backend == Backend::Extrap;
+    const bool ghostWanted = cfg.backend == Backend::Ghost || cfg.backend == Backend::Extrap || cfg.backend == Backend::Pan;
     if (ghostWanted && ghostError_.empty()) {
-        if (ensureGhost(width, height, err)) {
-            activeBackend_ = cfg.backend == Backend::Ghost ? 6 : 7;
-            setStatus(std::string(cfg.backend == Backend::Ghost ? "Ghostframe x" : "Extrapolate x") +
+        if (ensureGhost(width, height, cfg.backend == Backend::Pan, err)) {
+            activeBackend_ = cfg.backend == Backend::Ghost ? 6 : cfg.backend == Backend::Extrap ? 7 : 8;
+            setStatus(std::string(cfg.backend == Backend::Ghost    ? "Ghostframe x"
+                                  : cfg.backend == Backend::Extrap ? "Extrapolate x"
+                                                                   : "Pan x") +
                       std::to_string(std::clamp(cfg.multiplier, 2, 4)));
             return true;
         }
@@ -910,7 +913,7 @@ void Engine::processFrame() {
     const bool useLsfg = activeBackend_ == 1;
     const bool hybrid = activeBackend_ == 3;
     const bool zfg = activeBackend_ == 5;
-    const bool ghost = activeBackend_ == 6 || activeBackend_ == 7;
+    const bool ghost = activeBackend_ >= 6 && activeBackend_ <= 8;
     const bool extrap = activeBackend_ == 7;
     const bool builtin = !useLsfg && !hybrid && !zfg && !ghost;
 
