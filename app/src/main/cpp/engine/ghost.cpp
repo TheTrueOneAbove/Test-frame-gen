@@ -100,6 +100,10 @@ VkDescriptorSet GhostFrame::alloc(const Pipe& pipe) {
 bool GhostFrame::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, uint32_t height,
                       std::string& err) {
     destroy();
+    if (!ctx.caps.extFormats) { // r16f storage images
+        err = "ghost: needs shaderStorageImageExtendedFormats";
+        return false;
+    }
     device_ = ctx.device;
 
     // pyramid (upstream pyramid_levels) and search level (upstream search_level)
@@ -129,11 +133,11 @@ bool GhostFrame::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
         return false;
     }
     if (!makePipe(luma_, spv::ghost_luma_comp, sizeof(spv::ghost_luma_comp), {CIS, SI}, 0, cache, err) ||
-        !makePipe(down_, spv::ghost_down_comp, sizeof(spv::ghost_down_comp), {SI, SI}, 0, cache, err) ||
-        !makePipe(motion_, spv::ghost_motion_comp, sizeof(spv::ghost_motion_comp), {SI, SI, SI, SI, SI},
+        !makePipe(down_, spv::ghost_down_comp, sizeof(spv::ghost_down_comp), {CIS, SI}, 0, cache, err) ||
+        !makePipe(motion_, spv::ghost_motion_comp, sizeof(spv::ghost_motion_comp), {CIS, CIS, SI, SI, SI},
                   sizeof(MotionPush), cache, err) ||
         !makePipe(median_, spv::ghost_median_comp, sizeof(spv::ghost_median_comp), {SI, SI}, 0, cache, err) ||
-        !makePipe(compose_, spv::ghost_compose_comp, sizeof(spv::ghost_compose_comp), {CIS, CIS, SI, SI, SI, SI},
+        !makePipe(compose_, spv::ghost_compose_comp, sizeof(spv::ghost_compose_comp), {CIS, CIS, CIS, CIS, SI, SI},
                   sizeof(ComposePush), cache, err)) {
         destroy();
         return false;
@@ -145,7 +149,8 @@ bool GhostFrame::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
         ok = history_[c].create(ctx, width, height, VK_FORMAT_R8G8B8A8_UNORM,
                                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, err);
         for (int l = 0; l < levels_ && ok; l++)
-            ok = luma_img_[c][l].create(ctx, size_[l].width, size_[l].height, VK_FORMAT_R32_SFLOAT, st, err);
+            ok = luma_img_[c][l].create(ctx, size_[l].width, size_[l].height, VK_FORMAT_R16_SFLOAT,
+                                        st | VK_IMAGE_USAGE_SAMPLED_BIT, err);
         for (int k = 0; k < kMaxOut && ok; k++)
             ok = out_[c][k].create(ctx, width, height, VK_FORMAT_R8G8B8A8_UNORM, st | VK_IMAGE_USAGE_SAMPLED_BIT, err);
     }
@@ -159,7 +164,7 @@ bool GhostFrame::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
 
     const uint32_t nl = static_cast<uint32_t>(levels_);
     const uint32_t sets = 2 * (1 + (nl - 1) + 3 * nl) + 1 + 2 * 2 * kMaxOut;
-    const VkDescriptorPoolSize sizes[] = {{CIS, sets * 2}, {SI, sets * 5}};
+    const VkDescriptorPoolSize sizes[] = {{CIS, sets * 4}, {SI, sets * 3}};
     const VkDescriptorPoolCreateInfo pci{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
                                          .maxSets = sets,
                                          .poolSizeCount = 2,
@@ -188,7 +193,7 @@ bool GhostFrame::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
         bind(lumaSet_[c], {{&history_[c], true}, {&luma_img_[c][0], false}});
         for (int l = 0; l + 1 < levels_; l++) {
             downSet_[c][l] = alloc(down_);
-            bind(downSet_[c][l], {{&luma_img_[c][l], false}, {&luma_img_[c][l + 1], false}});
+            bind(downSet_[c][l], {{&luma_img_[c][l], true}, {&luma_img_[c][l + 1], false}});
         }
         for (int l = fine_; l < levels_; l++) {
             const GpuImage* coarse = l + 1 < levels_ ? &field_[l + 1][0] : &dummy_;
@@ -196,15 +201,15 @@ bool GhostFrame::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
             const GpuImage* dst[3] = {&field_[l][0], &field_[l][1], &field_[l][0]};
             for (int pass = 0; pass < 3; pass++) {
                 motionSet_[c][l][pass] = alloc(motion_);
-                bind(motionSet_[c][l][pass], {{&luma_img_[p][l], false}, {&luma_img_[c][l], false},
+                bind(motionSet_[c][l][pass], {{&luma_img_[p][l], true}, {&luma_img_[c][l], true},
                                               {prev[pass], false}, {coarse, false}, {dst[pass], false}});
             }
         }
         for (int s = 0; s < 2; s++)
             for (int k = 0; k < kMaxOut; k++) {
                 composeSet_[c][s][k] = alloc(compose_);
-                bind(composeSet_[c][s][k], {{&history_[p], true}, {&history_[c], true}, {&luma_img_[p][0], false},
-                                            {&luma_img_[c][0], false}, {&field_[fine_][1], false}, {&out_[s][k], false}});
+                bind(composeSet_[c][s][k], {{&history_[p], true}, {&history_[c], true}, {&luma_img_[p][0], true},
+                                            {&luma_img_[c][0], true}, {&field_[fine_][1], false}, {&out_[s][k], false}});
             }
     }
     medianSet_ = alloc(median_);
