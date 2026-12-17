@@ -597,6 +597,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             case NativeEngine.BACKEND_ZEROFG: return "ZeroFG";
             case NativeEngine.BACKEND_GHOST: return "Ghost";
             case NativeEngine.BACKEND_EXTRAP: return "Extrapolate";
+            case NativeEngine.BACKEND_PAN: return "Pan";
             default: return lsfgImported() ? "LSFG" : "Built-in";
         }
     }
@@ -767,18 +768,22 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 + "and give the game priority on the GPU", prefs.protectGame(), v -> setBool("protectGame", v));
 
         LinearLayout gen = ui.section(p, "Frame generation");
-        // Extrapolate is Ghost with "Low latency" on: six segments would truncate on phones
+        // Extrapolate and Pan are Ghost with "Low latency" / "Camera motion only" on: more segments truncate on phones
         final MaterialSwitch[] lowLatency = new MaterialSwitch[1];
+        final MaterialSwitch[] panOnly = new MaterialSwitch[1];
         final TextView[] genNote = new TextView[1];
         final boolean extrap = prefs.backend() == NativeEngine.BACKEND_EXTRAP;
-        final int shownGen = extrap ? NativeEngine.BACKEND_GHOST : prefs.backend();
+        final boolean pan = prefs.backend() == NativeEngine.BACKEND_PAN;
+        final int shownGen = extrap || pan ? NativeEngine.BACKEND_GHOST : prefs.backend();
         final GlassSegmented genPick = ui.segmented(gen, "Generator",
                 new String[] {"Auto", "LSFG", "Built-in", "ZeroFG", "Ghost"}, shownGen, v -> {
             boolean ghost = v == NativeEngine.BACKEND_GHOST;
-            if (!ghost) lowLatency[0].setChecked(false);
-            prefs.putInt("backend", ghost && lowLatency[0].isChecked() ? NativeEngine.BACKEND_EXTRAP : v);
+            if (!ghost) { lowLatency[0].setChecked(false); panOnly[0].setChecked(false); }
+            prefs.putInt("backend", !ghost ? v : lowLatency[0].isChecked() ? NativeEngine.BACKEND_EXTRAP
+                    : panOnly[0].isChecked() ? NativeEngine.BACKEND_PAN : v);
             genNote[0].setText(generatorNote(v));
             rowOf(lowLatency[0], gen).setVisibility(ghost ? View.VISIBLE : View.GONE);
+            rowOf(panOnly[0], gen).setVisibility(ghost ? View.VISIBLE : View.GONE);
             customized();
             pushSettings();
             refresh();
@@ -790,11 +795,22 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 + "Adds no delay, with more artifacts on sudden motion", extrap, v -> {
             if (v == (prefs.backend() == NativeEngine.BACKEND_EXTRAP)) return; // programmatic change
             prefs.putInt("backend", v ? NativeEngine.BACKEND_EXTRAP : NativeEngine.BACKEND_GHOST);
+            if (v) panOnly[0].setChecked(false); // one Ghost variant at a time
+            customized();
+            pushSettings();
+            refresh();
+        });
+        panOnly[0] = ui.toggle(gen, "Camera motion only", "Track one motion for the whole picture. The cheapest "
+                + "option and sharp on pans and scrolling; objects moving on their own may stutter", pan, v -> {
+            if (v == (prefs.backend() == NativeEngine.BACKEND_PAN)) return; // programmatic change
+            prefs.putInt("backend", v ? NativeEngine.BACKEND_PAN : NativeEngine.BACKEND_GHOST);
+            if (v) lowLatency[0].setChecked(false);
             customized();
             pushSettings();
             refresh();
         });
         rowOf(lowLatency[0], gen).setVisibility(shownGen == NativeEngine.BACKEND_GHOST ? View.VISIBLE : View.GONE);
+        rowOf(panOnly[0], gen).setVisibility(shownGen == NativeEngine.BACKEND_GHOST ? View.VISIBLE : View.GONE);
         ui.toggle(gen, "Adaptive pacing", "Never queue more frames than the display can show",
                 prefs.adaptive(), v -> setBool("adaptive", v));
         ui.toggle(gen, "Performance overlay", "Frame rate, generator and GPU time on screen",
@@ -1075,7 +1091,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 return "Needs a Vulkan 1.3 GPU and generates up to 4x. Without one, the built-in generator is used.";
             case NativeEngine.BACKEND_GHOST:
                 return "Tracks how each part of the picture moves and draws the frames in between. "
-                        + "Runs on any GPU and generates up to 4x.";
+                        + "Runs on any GPU and generates up to 4x. If the game slows down, try Camera motion only "
+                        + "or a lower Render scale.";
             default:
                 return "Uses LSFG when Lossless.dll is imported, otherwise the built-in generator.";
         }
@@ -1525,6 +1542,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         ui.row(cr, 0, "Lossless Scaling", "THS · shaders come from your own copy", null);
         ui.row(cr, 0, "ZeroFG", "ZeroFG Labs · ZeroFG generator (Apache-2.0 or GPL-2.0-or-later)", null);
         ui.row(cr, 0, "ghostframe", "Alim (Lyamon4) · Ghost and Extrapolate generators (MIT)", null);
+        ui.row(cr, 0, "win-fg", "The412Banner · idea for Camera motion only (clean-room, no code used)", null);
         ui.row(cr, 0, "DXVK DXBC compiler", "Philip Rebohle and contributors (zlib)", null);
         ui.row(cr, 0, "LSFG-Android", "FrankBarretta · Android port reference", null);
         ui.row(cr, 0, "Shizuku", "RikkaApps", null);

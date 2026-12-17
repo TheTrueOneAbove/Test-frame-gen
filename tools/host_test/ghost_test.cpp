@@ -2,6 +2,7 @@
 // Host test for the Ghost generator (ghostframe port): synthetic motion on
 // lavapipe; interpolation must beat a linear blend and extrapolation must beat
 // repeating the newest frame, both against the analytic ground truth.
+// `ghost_test pan` runs Pan mode on a camera pan (fast background, small object).
 #include "../../app/src/main/cpp/engine/ghost.hpp"
 #include "../../app/src/main/cpp/engine/gpu.hpp"
 #include "../../app/src/main/cpp/engine/vkctx.hpp"
@@ -90,12 +91,13 @@ double psnr(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, uint32
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const bool pan = argc > 1 && std::strcmp(argv[1], "pan") == 0;
     std::string err;
     VkCtx ctx;
     if (!ctx.init(true, err)) { std::fprintf(stderr, "init failed: %s\n", err.c_str()); return 1; }
     GhostFrame ghost;
-    if (!ghost.init(ctx, VK_NULL_HANDLE, W, H, err)) { std::fprintf(stderr, "ghost init: %s\n", err.c_str()); return 1; }
+    if (!ghost.init(ctx, VK_NULL_HANDLE, W, H, err, pan)) { std::fprintf(stderr, "ghost init: %s\n", err.c_str()); return 1; }
     std::printf("levels=%d search level=%d\n", ghost.levels(), ghost.searchLevel());
 
     VkCommandPool pool;
@@ -142,7 +144,8 @@ int main() {
     };
     submit([&](VkCommandBuffer cmd) { ghost.recordInit(cmd); });
 
-    const Scene scene;
+    Scene scene;
+    if (pan) scene = Scene{.bgVx = 14.0F, .bgVy = -5.0F, .sqVx = 4.0F, .sqVy = 3.0F, .sqSize = 60.0F};
     bool ok = true;
     for (int f = 0; f < 3; f++) {
         const int cur = f & 1;
@@ -182,6 +185,6 @@ int main() {
     vkDestroyBuffer(ctx.device, buf, nullptr);
     vkFreeMemory(ctx.device, mem, nullptr);
     vkDestroyCommandPool(ctx.device, pool, nullptr);
-    std::printf("%s\n", ok ? "GHOST TEST PASSED" : "GHOST TEST FAILED");
+    std::printf("%s%s\n", pan ? "PAN " : "", ok ? "GHOST TEST PASSED" : "GHOST TEST FAILED");
     return ok ? 0 : 2;
 }

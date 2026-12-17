@@ -15,7 +15,7 @@ layout(push_constant) uniform PC {
     float t;
     float block;   // field block size in output pixels
     float vscale;  // field vectors are in pixels of a smaller level
-    int mode;      // 0 interpolate, 1 extrapolate
+    int mode;      // 0 interpolate, 1 extrapolate, 2 interpolate + snap (Pan)
 } P;
 
 vec2 vecAt(ivec2 g) { return imageLoad(field, clamp(g, ivec2(0), P.grid - 1)).rg * P.vscale; }
@@ -52,7 +52,7 @@ void main() {
     // only at object edges (neighbouring vectors disagree) pick per pixel
     float spread = max(max(length(v00 - v11), length(v10 - v01)), max(length(v00 - v10), length(v00 - v01)));
     if (spread > 0.75) {
-        float tm = P.mode == 0 ? P.t : 0.5; // extrapolation: judge the vector on the A-B pair itself
+        float tm = P.mode != 1 ? P.t : 0.5; // extrapolation: judge the vector on the A-B pair itself
         float e = mismatch(p, vs, tm) * 0.85;
         vec2 cands[4] = vec2[4](v00, v10, v01, v11);
         for (int i = 0; i < 4; i++) {
@@ -63,10 +63,12 @@ void main() {
 
     vec2 inv = 1.0 / vec2(P.size);
     vec3 c;
-    if (P.mode == 0) {
+    if (P.mode != 1) {
         vec3 a = textureLod(ca, (p - P.t * v) * inv, 0.0).rgb;
         vec3 b = textureLod(cb, (p + (1.0 - P.t) * v) * inv, 0.0).rgb;
         c = mix(a, b, P.t);
+        // one global shift misses objects that move on their own: show the nearer frame, not a double image
+        if (P.mode == 2 && dot(abs(a - b), vec3(1.0)) > 0.3) c = P.t < 0.5 ? a : b;
     } else {
         c = textureLod(cb, (p - P.t * v) * inv, 0.0).rgb;
     }

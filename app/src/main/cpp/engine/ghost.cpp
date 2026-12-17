@@ -31,10 +31,20 @@ struct ComposePush {
     int32_t mode;
 };
 
+struct PanPush {
+    int32_t lw, lh;
+    int32_t range;
+    int32_t seeded;
+    int32_t step;
+};
+
 constexpr uint32_t kBlock = 8;
 constexpr uint32_t kMinLevel = 48;   // no pyramid level with a short side under 2x this
 constexpr int32_t kCoarseRange = 6;  // exhaustive radius on the coarsest level
 constexpr float kLambda = 0.002F;
+constexpr int32_t kPanRange = 8;     // Pan: radius on the coarsest level (+-8 px there, ~+-256 px at 1080p)
+constexpr int32_t kPanRefine = 2;    // Pan: radius around the doubled shift on finer levels
+int32_t panRange(int l, int coarsest) { return l == coarsest ? kPanRange : kPanRefine; }
 
 uint32_t divUp(uint32_t a, uint32_t b) { return (a + b - 1) / b; }
 
@@ -98,8 +108,9 @@ VkDescriptorSet GhostFrame::alloc(const Pipe& pipe) {
 }
 
 bool GhostFrame::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, uint32_t height,
-                      std::string& err) {
+                      std::string& err, bool pan) {
     destroy();
+    pan_ = pan;
     if (!ctx.caps.extFormats) { // r16f storage images
         err = "ghost: needs shaderStorageImageExtendedFormats";
         return false;
@@ -138,7 +149,11 @@ bool GhostFrame::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
                   sizeof(MotionPush), cache, err) ||
         !makePipe(median_, spv::ghost_median_comp, sizeof(spv::ghost_median_comp), {SI, SI}, 0, cache, err) ||
         !makePipe(compose_, spv::ghost_compose_comp, sizeof(spv::ghost_compose_comp), {CIS, CIS, CIS, CIS, SI, SI},
-                  sizeof(ComposePush), cache, err)) {
+                  sizeof(ComposePush), cache, err) ||
+        (pan && !makePipe(pan_search_, spv::ghost_pan_comp, sizeof(spv::ghost_pan_comp), {CIS, CIS, SI, SI},
+                          sizeof(PanPush), cache, err)) ||
+        (pan && !makePipe(pan_fill_, spv::ghost_pan_fill_comp, sizeof(spv::ghost_pan_fill_comp), {SI, SI}, 0, cache,
+                          err))) {
         destroy();
         return false;
     }
@@ -157,13 +172,17 @@ bool GhostFrame::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
     for (int l = fine_; l < levels_ && ok; l++)
         for (int i = 0; i < 2 && ok; i++)
             ok = field_[l][i].create(ctx, grid_[l].width, grid_[l].height, VK_FORMAT_R16G16B16A16_SFLOAT, st, err);
+    for (int l = fine_; l < levels_ && ok && pan; l++) {
+        const uint32_t n = static_cast<uint32_t>(2 * panRange(l, levels_ - 1) + 1);
+        ok = pan_cost_[l].create(ctx, n, n, VK_FORMAT_R32G32B32A32_SFLOAT, st, err);
+    }
     if (!ok) {
         destroy();
         return false;
     }
 
     const uint32_t nl = static_cast<uint32_t>(levels_);
-    const uint32_t sets = 2 * (1 + (nl - 1) + 3 * nl) + 1 + 2 * 2 * kMaxOut;
+    const uint32_t sets = 2 * (1 + (nl - 1) + 3 * nl) + 1 + 2 * 2 * kMaxOut + (pan ? 2 * nl + 1 : 0);
     const VkDescriptorPoolSize sizes[] = {{CIS, sets * 4}, {SI, sets * 3}};
     const VkDescriptorPoolCreateInfo pci{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
                                          .maxSets = sets,
@@ -212,6 +231,18 @@ bool GhostFrame::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
                                             {&luma_img_[c][0], true}, {&field_[fine_][1], false}, {&out_[s][k], false}});
             }
     }
+    for (int c = 0; c < 2 && pan; c++)
+        for (int l = fine_; l < levels_; l++) {
+            // the coarsest level reads no previous cost (seeded = 0); bind its own image there
+            const GpuImage* prevCost = l + 1 < levels_ ? &pan_cost_[l + 1] : &pan_cost_[l];
+            panSet_[c][l] = alloc(pan_search_);
+            bind(panSet_[c][l], {{&luma_img_[1 - c][l], true}, {&luma_img_[c][l], true}, {prevCost, false},
+                                 {&pan_cost_[l], false}});
+        }
+    if (pan) {
+        panFillSet_ = alloc(pan_fill_);
+        bind(panFillSet_, {{&pan_cost_[fine_], false}, {&field_[fine_][1], false}});
+    }
     medianSet_ = alloc(median_);
     bind(medianSet_, {{&field_[fine_][0], false}, {&field_[fine_][1], false}});
     if (!ok) {
@@ -221,7 +252,7 @@ bool GhostFrame::init(const VkCtx& ctx, VkPipelineCache cache, uint32_t width, u
     }
     vkUpdateDescriptorSets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
 
-    LOGI("GhostFrame %ux%u levels=%d search level %d (grid %ux%u)", width, height, levels_, fine_,
+    LOGI("GhostFrame%s %ux%u levels=%d search level %d (grid %ux%u)", pan ? " (pan)" : "", width, height, levels_, fine_,
          grid_[fine_].width, grid_[fine_].height);
     return true;
 }
@@ -236,6 +267,7 @@ void GhostFrame::destroy() {
         for (auto& l : c) l.destroy(device_);
     for (auto& l : field_)
         for (auto& f : l) f.destroy(device_);
+    for (auto& pc : pan_cost_) pc.destroy(device_);
     for (auto& s : out_)
         for (auto& o : s) o.destroy(device_);
     dummy_.destroy(device_);
@@ -244,12 +276,16 @@ void GhostFrame::destroy() {
     destroyPipe(motion_);
     destroyPipe(median_);
     destroyPipe(compose_);
+    destroyPipe(pan_search_);
+    destroyPipe(pan_fill_);
     if (sampler_) vkDestroySampler(device_, sampler_, nullptr);
     sampler_ = VK_NULL_HANDLE;
     lumaSet_ = {};
     downSet_ = {};
     motionSet_ = {};
     medianSet_ = VK_NULL_HANDLE;
+    panSet_ = {};
+    panFillSet_ = VK_NULL_HANDLE;
     composeSet_ = {};
     levels_ = 0;
     device_ = VK_NULL_HANDLE;
@@ -264,6 +300,7 @@ void GhostFrame::recordInit(VkCommandBuffer cmd) {
     }
     for (int l = fine_; l < levels_; l++)
         for (auto& f : field_[l]) all.push_back(&f);
+    for (int l = fine_; l < levels_ && pan_; l++) all.push_back(&pan_cost_[l]);
     for (const GpuImage* img : all)
         imageBarrier(cmd, img->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                      VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -299,6 +336,23 @@ void GhostFrame::recordMotion(VkCommandBuffer cmd, int cur, bool hasPrev) {
     if (!hasPrev)
         return;
 
+    if (pan_) {
+        for (int l = levels_ - 1; l >= fine_; l--) {
+            const int32_t r = panRange(l, levels_ - 1);
+            // sparser sampling on big levels: few candidates there, the shift is already close
+            const int32_t step = size_[l].width * size_[l].height > 40000 ? 2 : 1;
+            const PanPush pp{static_cast<int32_t>(size_[l].width), static_cast<int32_t>(size_[l].height), r,
+                             l + 1 < levels_ ? 1 : 0, step};
+            barrier();
+            run(pan_search_, panSet_[c][l], &pp, sizeof(pp), static_cast<uint32_t>(2 * r + 1),
+                static_cast<uint32_t>(2 * r + 1));
+        }
+        barrier();
+        run(pan_fill_, panFillSet_, nullptr, 0, divUp(grid_[fine_].width, 8), divUp(grid_[fine_].height, 8));
+        barrier();
+        return;
+    }
+
     for (int l = levels_ - 1; l >= fine_; l--) {
         const VkExtent2D cg = l + 1 < levels_ ? grid_[l + 1] : VkExtent2D{1, 1};
         MotionPush mp{static_cast<int32_t>(size_[l].width), static_cast<int32_t>(size_[l].height),
@@ -321,7 +375,7 @@ void GhostFrame::recordCompose(VkCommandBuffer cmd, int cur, int slot, int k, fl
     const float scale = static_cast<float>(1U << fine_);
     const ComposePush cp{static_cast<int32_t>(size_[0].width), static_cast<int32_t>(size_[0].height),
                          static_cast<int32_t>(grid_[fine_].width), static_cast<int32_t>(grid_[fine_].height),
-                         t, static_cast<float>(kBlock) * scale, scale, extrapolate ? 1 : 0};
+                         t, static_cast<float>(kBlock) * scale, scale, extrapolate ? 1 : pan_ ? 2 : 0};
     const VkDescriptorSet set = composeSet_[cur & 1][slot & 1][k];
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, compose_.pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, compose_.layout, 0, 1, &set, 0, nullptr);

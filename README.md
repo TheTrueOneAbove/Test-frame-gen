@@ -528,6 +528,13 @@ to the built-in generator.
 * **Low latency** (with Ghost): predicts frames past the newest one along the
   same motion field instead of waiting for the next real frame. No frame is
   held back, so no latency is added; sudden motion shows more artifacts.
+* **Camera motion only** (with Ghost, the "Pan" generator): finds one shift for
+  the whole picture, coarse to fine on the same pyramid, and moves both frames
+  along it. Where they still disagree (objects moving on their own) it shows
+  the nearer real frame instead of a smear. It is the cheapest generator, up to
+  4x. The idea of a global-motion pass comes from
+  [win-fg](https://github.com/The412Banner/win-fg); that repo has no license,
+  so this is a clean-room implementation and none of its code is used.
 * **Capture resolution:** 50–100 %. Lower is cheaper. In Shizuku mode this is
   also the game's own render resolution.
 * **Upscaling:** AMD FSR 1 on/off and its sharpness (0–100 %). FSR only works
@@ -631,6 +638,9 @@ px/frame on 640x360 it falls back to a blend.
 interpolation scores 41–43 dB against 30–31 dB for a blend; extrapolating
 0.25–0.75 frames ahead scores 32–38 dB against 26–30 dB for repeating the
 newest frame.
+`ghost_test pan` runs Camera motion only on a scene where the whole picture moves
+14,-5 px/frame and a square moves on its own: 34–38 dB against 24–27 dB for a
+blend.
 
 **`game_test`** runs the built-in generator on game-like content:
 * a textured world with buildings and lit windows;
