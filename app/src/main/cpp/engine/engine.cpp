@@ -393,6 +393,10 @@ void Engine::renderLoop() {
             stats_.width = static_cast<int32_t>(backendW_);
             stats_.height = static_cast<int32_t>(backendH_);
             stats_.upscaled = sessionProcessor_ != Processor::Cpu && presenter_->lastFrameUpscaled() ? 1 : 0;
+            if (++statsLogTick_ % 20 == 0) // every ~10 s, so a shared log shows what each generator costs
+                LOGI("perf: backend %d %dx%d real %.1f fps out %.1f fps cpu %.2f ms gpu %.2f ms protect %d",
+                     activeBackend_, stats_.width, stats_.height, stats_.realFps, stats_.outputFps, stats_.processMs,
+                     stats_.gpuMs, protectLevel_);
             realCount_ = 0;
             outCount_ = 0;
             procAccumMs_ = 0;
@@ -1489,6 +1493,9 @@ void Engine::updateEffective() {
     }
     if (l >= 1 && sessionProcessor_ == Processor::LsfgCpu)
         eff.backend = Backend::Builtin; // first step: the CPU takes over the motion search
+    // the full-resolution generators have no lighter setting: the first step is the built-in one
+    if (l >= 1 && (eff.backend == Backend::ZeroFg || eff.backend == Backend::Ghost || eff.backend == Backend::Extrap))
+        eff.backend = Backend::Builtin;
     if (l >= 3) { // the built-in generator is much cheaper than LSFG; plain bilinear scaling
         eff.backend = Backend::Builtin;
         eff.fsr = false;

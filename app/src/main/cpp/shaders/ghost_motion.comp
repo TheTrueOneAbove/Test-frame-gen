@@ -6,8 +6,8 @@
 //   mode 2 propagation from the 8 neighbours (3D recursive search).
 // One 64-thread workgroup per 8x8 block: 8 candidates per round, 8 threads each.
 layout(local_size_x = 64) in;
-layout(set = 0, binding = 0, r32f) uniform readonly image2D la;
-layout(set = 0, binding = 1, r32f) uniform readonly image2D lb;
+layout(set = 0, binding = 0) uniform sampler2D la;
+layout(set = 0, binding = 1) uniform sampler2D lb;
 layout(set = 0, binding = 2, rgba16f) uniform readonly image2D prevF;   // this level, previous pass
 layout(set = 0, binding = 3, rgba16f) uniform readonly image2D coarseF; // one level coarser
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D dstF;
@@ -34,20 +34,10 @@ float bestC;
 vec2 center;
 vec2 anchorV;
 
+// hardware bilinear (texel centres at +0.5, clamp to edge)
 float lum(bool b, vec2 p) {
-    vec2 q = clamp(p - 0.5, vec2(0.0), vec2(P.lsize - 1));
-    ivec2 i = ivec2(floor(q));
-    vec2 f = q - floor(q);
-    ivec2 j = min(i + 1, P.lsize - 1);
-    float a, bb, c, d;
-    if (b) {
-        a = imageLoad(lb, i).r; bb = imageLoad(lb, ivec2(j.x, i.y)).r;
-        c = imageLoad(lb, ivec2(i.x, j.y)).r; d = imageLoad(lb, j).r;
-    } else {
-        a = imageLoad(la, i).r; bb = imageLoad(la, ivec2(j.x, i.y)).r;
-        c = imageLoad(la, ivec2(i.x, j.y)).r; d = imageLoad(la, j).r;
-    }
-    return mix(mix(a, bb, f.x), mix(c, d, f.x), f.y);
+    vec2 uv = p / vec2(P.lsize);
+    return b ? textureLod(lb, uv, 0.0).r : textureLod(la, uv, 0.0).r;
 }
 
 vec2 windowPx(uint k) {
