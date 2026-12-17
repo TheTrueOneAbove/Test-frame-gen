@@ -323,20 +323,23 @@ final class UiKit {
         b.setText(text);
         b.setAllCaps(false);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp(13.5f));
-        b.setMinHeight(target(38));
-        b.setMinimumHeight(target(38));
+        // 38dp of glass inside a 48dp hit area
+        int inset = (target(48) - target(38)) / 2;
+        b.setMinHeight(target(48));
+        b.setMinimumHeight(target(48));
         b.setInsetTop(0);
         b.setInsetBottom(0);
-        b.setPadding(px(18), 0, px(18), 0);
         b.setStrokeWidth(0);
         b.setBackgroundTintList(null);
-        b.setBackground(Glass.panel(ctx, 19, primary ? Glass.Style.PRIMARY : Glass.Style.CONTROL));
+        b.setBackground(new InsetDrawable(Glass.panel(ctx, 19, primary ? Glass.Style.PRIMARY : Glass.Style.CONTROL),
+                0, inset, 0, inset));
+        b.setPadding(px(18), 0, px(18), 0); // after setBackground: an InsetDrawable resets padding to its insets
         b.setTextColor(color(primary ? R.color.fg_on_accent : R.color.fg_text));
         GradientDrawable mask = new GradientDrawable();
         mask.setColor(0xFFFFFFFF);
         mask.setCornerRadius(px(19));
         b.setForeground(new android.graphics.drawable.RippleDrawable(
-                ColorStateList.valueOf(primary ? 0x33FFFFFF : 0x24FFFFFF), null, mask));
+                ColorStateList.valueOf(primary ? 0x33FFFFFF : 0x24FFFFFF), null, new InsetDrawable(mask, 0, inset, 0, inset)));
         Glass.pressable(b);
         b.setOnClickListener(l);
         return b;
@@ -347,14 +350,14 @@ final class UiKit {
         LinearLayout r = new LinearLayout(ctx);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(px(16), px(12), px(16), px(14));
+        r.setPadding(px(16), px(7), px(16), px(9));
         group.addView(r);
         return r;
     }
 
     void addButton(LinearLayout row, MaterialButton b) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                target(38));
+                target(48));
         if (row.getChildCount() > 0) lp.setMarginStart(px(8));
         row.addView(b, lp);
     }
@@ -440,7 +443,7 @@ final class UiKit {
         ctx.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
         s.setForeground(ctx.getDrawable(tv.resourceId));
         Glass.pressable(s);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(target(44), target(44));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(target(48), target(48));
         lp.setMarginEnd(px(4));
         s.setLayoutParams(lp);
         return s;

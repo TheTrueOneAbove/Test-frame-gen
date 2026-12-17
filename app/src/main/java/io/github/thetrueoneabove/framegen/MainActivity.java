@@ -1303,7 +1303,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         r.setSubtitle(status);
         r.trailing.removeAllViews();
         if (action != null) r.trailing.addView(action, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ui.px(36)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, ui.target(48)));
     }
 
     private void requestNotifications() {
