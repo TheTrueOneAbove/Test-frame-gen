@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.thetrueoneabove.framegen;
 
-import android.app.Activity;
+import android.content.Context;
 import android.content.ComponentName;
 import android.content.ServiceConnection;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 
 /** Binds the privileged service, runs one call off the UI thread and unbinds. */
 final class ShizukuOneShot {
@@ -18,7 +20,7 @@ final class ShizukuOneShot {
 
     private ShizukuOneShot() {}
 
-    static void run(Activity activity, Call call, Result result) {
+    static void run(Context activity, Call call, Result result) {
         if (!ShizukuHelper.granted()) {
             result.done("Shizuku is not ready");
             return;
@@ -36,7 +38,7 @@ final class ShizukuOneShot {
                         r = e.getMessage() != null ? e.getMessage() : e.toString();
                     }
                     final String out = r;
-                    activity.runOnUiThread(() -> {
+                    new Handler(Looper.getMainLooper()).post(() -> {
                         ShizukuHelper.unbind(activity, ShizukuHelper.TAG_ONESHOT, holder[0]);
                         result.done(out);
                     });

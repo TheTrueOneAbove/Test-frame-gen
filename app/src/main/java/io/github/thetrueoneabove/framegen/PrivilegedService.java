@@ -116,6 +116,47 @@ public class PrivilegedService extends IPrivilegedService.Stub {
     }
 
     @Override
+    public String gpuGovernor(String value) {
+        if (Process.myUid() != 0) return "!Needs root";
+        java.io.File node = gpuGovernorNode();
+        if (node == null) return "!No GPU governor found";
+        try {
+            String prev = readLine(node);
+            if (value != null && !value.isEmpty()) {
+                // only names the kernel lists, so nothing else can be written to sysfs
+                String avail = readLine(new java.io.File(node.getParentFile(), "available_governors"));
+                if (!(" " + avail + " ").contains(" " + value + " ")) return "!Not available: " + value;
+                try (java.io.FileWriter w = new java.io.FileWriter(node)) {
+                    w.write(value);
+                }
+            }
+            return prev;
+        } catch (Exception e) {
+            return "!" + e.getMessage();
+        }
+    }
+
+    private static java.io.File gpuGovernorNode() {
+        java.io.File kgsl = new java.io.File("/sys/class/kgsl/kgsl-3d0/devfreq/governor"); // Adreno
+        if (kgsl.exists()) return kgsl;
+        java.io.File[] all = new java.io.File("/sys/class/devfreq").listFiles();
+        if (all == null) return null;
+        for (java.io.File d : all) {
+            String n = d.getName().toLowerCase(java.util.Locale.ROOT);
+            java.io.File g = new java.io.File(d, "governor");
+            if ((n.contains("gpu") || n.contains("mali") || n.contains("kgsl")) && g.exists()) return g;
+        }
+        return null;
+    }
+
+    private static String readLine(java.io.File f) throws java.io.IOException {
+        try (BufferedReader r = new BufferedReader(new java.io.FileReader(f))) {
+            String l = r.readLine();
+            return l == null ? "" : l.trim();
+        }
+    }
+
+    @Override
     public int uid() {
         return Process.myUid();
     }

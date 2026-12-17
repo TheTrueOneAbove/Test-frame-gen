@@ -108,6 +108,7 @@ public final class CaptureService extends Service {
         startForeground(NOTIFICATION_ID, buildNotification(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         running = true;
+        GpuBoost.start(this);
         prefs = new Prefs(this);
 
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
@@ -217,6 +218,7 @@ public final class CaptureService extends Service {
 
     @Override
     public void onDestroy() {
+        if (running) GpuBoost.stop(this);
         running = false;
         if (overlay != null) overlay.hide();
         overlay = null;

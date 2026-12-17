@@ -31,6 +31,15 @@ final class ShizukuHelper {
         }
     }
 
+    /** Shizuku or Sui runs as root, so root-only options work. */
+    static boolean root() {
+        try {
+            return granted() && Shizuku.getUid() == 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     static void request() {
         if (available() && !granted()) Shizuku.requestPermission(REQUEST_CODE);
     }

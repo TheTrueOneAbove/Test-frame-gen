@@ -16,6 +16,7 @@ public final class FrameGenApp extends Application {
     public void onCreate() {
         super.onCreate();
         AppLog.init(this);
+        rikka.sui.Sui.init(getPackageName()); // rooted phones with the Sui module need no Shizuku app
         File marker = new File(getFilesDir(), "zerofg_running");
         if (marker.exists()) {
             AppLog.e("app", "ZeroFG did not shut down cleanly last session (device crash or kill)");

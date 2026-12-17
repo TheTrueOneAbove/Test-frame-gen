@@ -425,6 +425,16 @@ and drain the battery faster.
 3. Use the **⋮** button for pause, Back, and stop. Stopping moves the game back
    to the normal screen.
 
+### Root
+* **No Shizuku app needed:** with the [Sui](https://github.com/RikkaApps/Sui)
+  module (Magisk or KernelSU), Shizuku mode works as is. Starting Shizuku with
+  root also works. The **Setup** page then shows "Ready · root".
+* **Max GPU clocks (root)** (Tuning → Processor): sets the GPU governor to
+  `performance` while frame generation runs, so frames don't wait for the GPU to
+  ramp up. The old governor comes back when the session stops. It only writes
+  governor names that the kernel lists as available. It uses more battery and
+  heat.
+
 ## Samsung DeX
 FrameGen works on a DeX monitor in **Shizuku mode**. Open FrameGen on the
 monitor, pick the game and tap **Launch**:
