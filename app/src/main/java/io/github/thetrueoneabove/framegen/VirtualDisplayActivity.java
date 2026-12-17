@@ -87,6 +87,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
             service = IPrivilegedService.Stub.asInterface(binder);
+            GpuBoost.start(VirtualDisplayActivity.this);
             maybeStartSession();
         }
 
@@ -530,6 +531,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
             }
         }
         if (bound) ShizukuHelper.unbind(this, ShizukuHelper.TAG_SESSION, connection);
+        if (bound) GpuBoost.stop(this);
         bound = false;
         service = null;
         if (engine != null) engine.destroy();

@@ -766,6 +766,15 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         procNote[0].setPadding(ui.px(16), 0, ui.px(16), ui.px(12));
         ui.toggle(proc, "Protect game FPS", "If frame generation costs the game frames, ease off automatically "
                 + "and give the game priority on the GPU", prefs.protectGame(), v -> setBool("protectGame", v));
+        if (!BuildConfig.QUEST) {
+            ui.toggle(proc, "Max GPU clocks (root)", "Keeps the GPU at full speed while frame generation runs, "
+                    + "so frames don't wait for it to ramp up. Uses more battery and heat. Needs root through "
+                    + "Sui or Shizuku started with root", prefs.raw().getBoolean("gpuBoost", false), v -> {
+                prefs.putBool("gpuBoost", v);
+                if (v && !ShizukuHelper.root()) snack("Needs root: install Sui, or start Shizuku with root");
+                if (v && sessionRunning()) snack("Applies on the next launch");
+            });
+        }
 
         LinearLayout gen = ui.section(p, "Frame generation");
         // Extrapolate and Pan are Ghost with "Low latency" / "Camera motion only" on: more segments truncate on phones
@@ -1250,7 +1259,9 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         LinearLayout shz = ui.section(p, "Shizuku mode");
         shizukuRow = ui.row(shz, R.drawable.ic_error, "Shizuku", null, null);
         ui.footnote(p, "Shizuku mode runs the game on a private virtual display: no capture dialog, no overlay, "
-                + "lowest latency. Shizuku can also switch on the accessibility overlay for you.");
+                + "lowest latency. Shizuku can also switch on the accessibility overlay for you. Rooted? "
+                + "Install the Sui module (Magisk or KernelSU) and skip the Shizuku app, or start Shizuku with root; "
+                + "either unlocks the root options.");
         updateSetup();
     }
 
@@ -1280,7 +1291,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                         Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())))));
         setupRow(notifRow, notif, notif ? "Allowed · pause and stop controls" : "Off · pause and stop controls",
                 notif ? null : ui.button("Allow", false, v -> requestNotifications()));
-        String shzText = shzGranted ? "Ready" : shzAvail ? "Running · needs permission" : "Not running";
+        String shzText = shzGranted ? (ShizukuHelper.root() ? "Ready · root" : "Ready")
+                : shzAvail ? "Running · needs permission" : "Not running";
         setupRow(shizukuRow, shzGranted, shzText, shzGranted ? null : shzAvail
                 ? ui.button("Grant", true, v -> ShizukuHelper.request())
                 : ui.button("Get Shizuku", false, v -> openUrl("https://shizuku.rikka.app/")));
