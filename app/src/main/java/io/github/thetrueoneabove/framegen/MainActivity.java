@@ -104,6 +104,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private TextView launchHint;
     private GlassSegmented modeGroup;
     private GlassSegmented multiplierGroup;
+    private TimingChart timingChart;
 
     // library
     private List<AppLibrary.App> apps;
@@ -191,6 +192,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         dock = findViewById(R.id.dock);
         if (dock != null) {
             glassNav.setBackground(Glass.panel(this, 34, Glass.Style.FLOATING));
+            liftSheet(glassNav);
             dock.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 // the page runs to the screen's bottom edge, so it needs the dock's full height
                 int h = b - t + ui.px(8);
@@ -318,19 +320,10 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     private void setupHeader() {
         ImageView mark = findViewById(R.id.header_mark);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[] {getColor(R.color.fg_accent), getColor(R.color.fg_accent_2)});
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(getColor(R.color.fg_accent));
         g.setCornerRadius(ui.px(10));
         mark.setBackground(g);
-        TextView title = findViewById(R.id.header_title);
-        if (title != null) {
-            // brand name lit like the glass: white into the accent
-            title.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                float w = title.getPaint().measureText(title.getText().toString());
-                title.getPaint().setShader(new android.graphics.LinearGradient(0, 0, Math.max(1f, w), 0,
-                        getColor(R.color.fg_text), 0xFFB9E6FF, android.graphics.Shader.TileMode.CLAMP));
-            });
-        }
         headerStatus = findViewById(R.id.header_status);
         headerStatus.setBackground(Glass.panel(this, 16, Glass.Style.CONTROL));
         headerStatus.setForeground(rippleDrawable());
@@ -458,11 +451,20 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         else rail.setSelectedItemId(id);
     }
 
+    /** Opaque sheets sit above the table with a soft shadow; clear glass casts none. */
+    private void liftSheet(View v) {
+        if (prefs.liquidGlass() && prefs.theme() == Prefs.THEME_GLASS) return;
+        v.setElevation(ui.px(6));
+        v.setOutlineAmbientShadowColor(0xFF000000);
+        v.setOutlineSpotShadowColor(0xFF000000);
+    }
+
     // --- launch panel -------------------------------------------------------------------------
 
     private void setupLaunchPanel() {
         View launchPanel = findViewById(R.id.launch_panel);
         launchPanel.setBackground(Glass.panel(this, 26, dock != null ? Glass.Style.FLOATING : Glass.Style.CARD));
+        if (dock != null) liftSheet(launchPanel);
         launchOptions = findViewById(R.id.launch_options);
         View expand = findViewById(R.id.launch_expand);
         if (expand != null) {
@@ -499,13 +501,23 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         multiplierGroup = ui.toggleGroup(MULTIPLIERS, prefs.multiplier() - 2, v -> {
             if (syncing || v + 2 == prefs.multiplier()) return;
             prefs.putInt("multiplier", v + 2);
+            timingChart.setMultiplier(v + 2, true);
             prefs.markCustom();
             updatePresetRows();
             pushSettings();
             refresh();
         });
         FrameLayout slot = findViewById(R.id.multiplier_slot);
-        slot.addView(multiplierGroup, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        LinearLayout multCol = new LinearLayout(this);
+        multCol.setOrientation(LinearLayout.VERTICAL);
+        multCol.addView(multiplierGroup);
+        timingChart = new TimingChart(this);
+        timingChart.setMultiplier(prefs.multiplier(), false);
+        LinearLayout.LayoutParams chartLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        chartLp.topMargin = ui.px(6);
+        multCol.addView(timingChart, chartLp);
+        slot.addView(multCol, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Glass.pressable(launchButton);
@@ -547,6 +559,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         syncing = true;
         modeGroup.select(prefs.mode() == Prefs.MODE_SHIZUKU ? 1 : 0, true, false);
         multiplierGroup.select(prefs.multiplier() - 2, true, false);
+        timingChart.setMultiplier(prefs.multiplier(), true);
         syncing = false;
     }
 
@@ -584,6 +597,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         View multLabel = findViewById(R.id.label_multiplier);
         if (multLabel != null) multLabel.setVisibility(vr ? View.GONE : View.VISIBLE);
         if (multiplierGroup != null) multiplierGroup.setVisibility(vr ? View.GONE : View.VISIBLE);
+        if (timingChart != null) timingChart.setVisibility(vr ? View.GONE : View.VISIBLE);
         if (vrBoostColumn != null && vrBoostShownFor != null && !vrBoostShownFor.equals(pkg)) rebuildVrBoost();
     }
 
@@ -888,15 +902,22 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         if (!BuildConfig.QUEST) buildMonitors(p);
 
         LinearLayout look = ui.section(p, "Appearance");
-        ui.segmented(look, "Theme", new String[] {"Liquid glass", "AMOLED black"}, prefs.theme(), v -> {
+        ui.segmented(look, "Theme", new String[] {"Light table", "AMOLED black"}, prefs.theme(), v -> {
             if (v == prefs.theme()) return;
             prefs.putInt("theme", v);
             recreate();
         });
         if (prefs.theme() == Prefs.THEME_GLASS) {
+            ui.toggle(look, "Liquid glass", Glass.lensSupported()
+                            ? "The dock and floating buttons become clear glass that bends the page scrolling under them"
+                            : "This phone can't run the glass shader",
+                    prefs.liquidGlass(), v -> {
+                        prefs.putBool("liquidGlass", v);
+                        recreate();
+                    });
             buildBackgroundPicker(look);
         } else {
-            ui.paragraph(look, "Background colours are available with the Liquid glass theme.");
+            ui.paragraph(look, "Lamp colour and liquid glass are available with the Light table theme.");
         }
 
         LinearLayout logs = ui.section(p, "Logs");
@@ -942,8 +963,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.px(16), ui.px(14), ui.px(16), ui.px(14));
         group.addView(box);
-        box.addView(ui.text("Background", R.style.FgRowTitle));
-        TextView sub = ui.text("Pick a colour for the glass to refract, or Aurora for the multi-colour default.",
+        box.addView(ui.text("Lamp colour", R.style.FgRowTitle));
+        TextView sub = ui.text("The light under the table. Warm is the default; any colour tints the glow.",
                 R.style.FgBody);
         sub.setPadding(0, ui.px(2), 0, ui.px(10));
         box.addView(sub);
@@ -957,7 +978,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         hs.addView(row);
         box.addView(hs);
         bgSwatches.clear();
-        UiKit.Swatch aurora = ui.swatch(0, "Aurora", v -> chooseBackground(Prefs.BG_AURORA, prefs.backgroundColor()));
+        UiKit.Swatch aurora = ui.swatch(0, "Warm lamp", v -> chooseBackground(Prefs.BG_AURORA, prefs.backgroundColor()));
         row.addView(aurora);
         bgSwatches.add(aurora);
         for (int c : BG_PRESETS) {
@@ -1005,7 +1026,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         hexField.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE
                 | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         hexField.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(7)});
-        hexField.setContentDescription("Background colour as a hex code");
+        hexField.setContentDescription("Lamp colour as a hex code");
         hexField.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence q, int a, int b, int c) {}
@@ -1033,7 +1054,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         row.addView(ui.text(label, R.style.FgBody), new LinearLayout.LayoutParams(ui.px(84),
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         ColorSlider s = new ColorSlider(this);
-        s.setContentDescription("Background " + label.toLowerCase(java.util.Locale.ROOT));
+        s.setContentDescription("Lamp " + label.toLowerCase(java.util.Locale.ROOT));
         row.addView(s, new LinearLayout.LayoutParams(0, ui.px(40), 1));
         box.addView(row);
         return s;

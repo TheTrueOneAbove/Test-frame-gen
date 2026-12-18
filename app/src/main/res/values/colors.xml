@@ -1,16 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Animator's light table: warm graphite table, drafting-sheet panels,
+     blue pencil = real/key frames + primary action, red pencil = generated in-betweens + warnings. -->
 <resources>
-    <color name="fg_bg_top">#FF06080F</color>
-    <color name="fg_surface_solid">#FF121726</color>
-    <color name="fg_surface_high">#FF1A2133</color>
-    <color name="fg_accent">#FF5CC8FF</color>
-    <color name="fg_accent_2">#FF8E7CFF</color>
-    <color name="fg_on_accent">#FF03131F</color>
-    <color name="fg_text">#FFF2F4F8</color>
-    <color name="fg_text_2">#FF9AA3B5</color>
-    <color name="fg_text_3">#FF7F889B</color>
-    <color name="fg_divider">#1AFFFFFF</color>
-    <color name="fg_ok">#FF3DDC97</color>
-    <color name="fg_warn">#FFF5B94A</color>
-    <color name="fg_bad">#FFFF6B6B</color>
+    <color name="fg_bg_top">#FF0F0E0C</color>
+    <color name="fg_surface_solid">#FF1C1B18</color>
+    <color name="fg_surface_high">#FF26241F</color>
+    <color name="fg_hairline">#FF35322B</color>
+    <color name="fg_accent">#FF6CA8FF</color>
+    <color name="fg_accent_2">#FFFF7A69</color>
+    <color name="fg_on_accent">#FF08162B</color>
+    <color name="fg_text">#FFF1EDE4</color>
+    <color name="fg_text_2">#FFB4AEA2</color>
+    <color name="fg_text_3">#FF948E82</color>
+    <color name="fg_divider">#FF2C2A25</color>
+    <color name="fg_ok">#FF6FD49A</color>
+    <color name="fg_warn">#FFF2B950</color>
+    <color name="fg_bad">#FFFF6A5E</color>
 </resources>

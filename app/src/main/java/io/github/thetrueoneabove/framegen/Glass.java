@@ -6,7 +6,6 @@ import android.animation.ObjectAnimator;
 import android.animation.StateListAnimator;
 import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -24,16 +23,15 @@ import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.graphics.drawable.Animatable;
 import android.graphics.drawable.Drawable;
-import android.view.Choreographer;
 import android.view.View;
 import android.view.animation.PathInterpolator;
 
 /**
- * Liquid glass. On a hardware canvas every glass surface renders the live backdrop behind it
- * through an AGSL lens: the content is blurred, bent outward along a curved bezel at the edges
- * (so what is behind the panel wraps around its rim), split into colour fringes like real glass
- * dispersion, boosted in vibrancy and lit by a specular highlight. See {@link GlassHost} for how
- * the backdrop is captured. Software canvases (and the AMOLED theme) get a flat fallback.
+ * Surfaces for the light-table look: opaque drafting sheets with a hairline edge, on a warm
+ * graphite table lit by one lamp. With the Appearance "Liquid glass" switch on, floating chrome
+ * (the dock, floating buttons, sheets) becomes real glass: an AGSL lens renders the live page
+ * behind it, bent outward along a curved bezel so the content wraps around the rim, with slight
+ * dispersion and a lit edge. See {@link GlassHost} for how the page is captured.
  */
 final class Glass {
     private Glass() {}
@@ -191,6 +189,8 @@ final class Glass {
         private final boolean amoled;
         private final Style style;
         private final boolean allowLens;
+        /** the Appearance "Liquid glass" switch */
+        private final boolean liquid;
         private int alpha = 255;
         private int baseTint;
         /** pointed at by a controller ray / hand (FrameGen VR) */
@@ -221,14 +221,15 @@ final class Glass {
             this.radius = radiusDp * density;
             this.style = style;
             this.amoled = amoled(ctx);
+            this.liquid = new Prefs(ctx).liquidGlass();
             this.rimWidth = Math.max(1f, density * (style == Style.FLOATING || style == Style.ORB ? 1.2f : 1f));
             this.pad = 24 * density;
             rim.setStyle(Paint.Style.STROKE);
             rim.setStrokeWidth(rimWidth);
             hoverRim.setStyle(Paint.Style.STROKE);
             hoverRim.setStrokeWidth(Math.max(1.5f, 1.5f * density));
-            hoverRim.setColor(style == Style.PRIMARY || style == Style.ACCENT ? 0xCCFFFFFF : 0x99BDE8FF);
-            hoverFill.setColor(style == Style.PRIMARY ? 0x26FFFFFF : 0x1A9BDDFF);
+            hoverRim.setColor(style == Style.PRIMARY || style == Style.ACCENT ? 0xCCFFFFFF : 0x996CA8FF);
+            hoverFill.setColor(style == Style.PRIMARY ? 0x26FFFFFF : 0x1A6CA8FF);
         }
 
         /** Hover reacts only with a pointer: FrameGen VR's ray / hand, or a mouse on DeX. */
@@ -256,35 +257,22 @@ final class Glass {
         }
 
         private boolean lensEnabled() {
-            return allowLens && !amoled && style != Style.PRIMARY && style != Style.DANGER && lensSupported();
+            // glass belongs on the navigation layer: only floating chrome bends the page under it
+            return allowLens && liquid && !amoled && (style == Style.FLOATING || style == Style.ORB)
+                    && lensSupported();
         }
 
+        /** Clear glass: a little frost so text on the dock stays readable, no milky blur. */
         private float blurDp() {
-            switch (style) {
-                case FLOATING: return 24f;
-                case ORB: return 8f;
-                case CONTROL: return 10f;
-                case ACCENT: return 12f;
-                default: return 14f;
-            }
+            return style == Style.ORB ? 1.5f : 4f;
         }
 
         private float bezelDp() {
-            switch (style) {
-                case FLOATING: return 28f;
-                case ORB: return 16f;
-                case CONTROL: return 14f;
-                default: return 22f;
-            }
+            return style == Style.ORB ? 18f : 26f;
         }
 
         private float strengthDp() {
-            switch (style) {
-                case FLOATING: return 18f;
-                case ORB: return 12f;
-                case CONTROL: return 9f;
-                default: return 14f;
-            }
+            return style == Style.ORB ? 14f : 22f;
         }
 
         @Override
@@ -292,45 +280,29 @@ final class Glass {
             float h = Math.max(1, b.height());
             float w = Math.max(1, b.width());
             sheen.setShader(null);
-            if (amoled) {
-                switch (style) {
-                    case PRIMARY: setBaseTint(0xFF5CC8FF); rim.setColor(0x00000000); break;
-                    case DANGER: setBaseTint(0xFF2A0D10); rim.setColor(0xFF5A1F24); break;
-                    case ACCENT: setBaseTint(0xFF07202C); rim.setColor(0xFF2B7BA0); break;
-                    case FLOATING: setBaseTint(0xFF0A0A0D); rim.setColor(0xFF24242C); break;
-                    default: setBaseTint(0xFF0A0A0D); rim.setColor(0xFF1C1C22); break;
-                }
-                rim.setShader(null);
-                rim.setAlpha(Color.alpha(rim.getColor()) * alpha / 255);
+            rim.setShader(null);
+            if (lensEnabled()) {
+                // real glass: a thin smoked tint over the refracted page, lit edge from the top left
+                setBaseTint(style == Style.ORB ? 0x1F0F0E0C : 0x590F0E0C);
+                rim.setShader(new LinearGradient(b.left, b.top, b.left + w, b.top + h,
+                        new int[] {0xB3FFFFFF, 0x1AFFFFFF, 0x0DFFFFFF, 0x59FFFFFF}, null, Shader.TileMode.CLAMP));
+                rim.setAlpha(alpha);
                 return;
             }
-            boolean lens = lensEnabled();
-            int tintColor;
+            // light table: opaque drafting sheets with a hairline edge
+            int fill, edge;
             switch (style) {
-                case PRIMARY: tintColor = 0xFF5CC8FF; break;
-                case DANGER: tintColor = 0x4DFF6B6B; break;
-                case ACCENT: tintColor = lens ? 0x385CC8FF : 0x405CC8FF; break;
-                case FLOATING: tintColor = lens ? 0x8C0A0E1A : 0xF00E1322; break;
-                case ORB: tintColor = lens ? 0x330E1322 : 0xCC161C2E; break;
-                case CONTROL: tintColor = lens ? 0x400B0F1C : 0x1FFFFFFF; break;
-                default: tintColor = lens ? 0x4D0B0F1C : 0x1AFFFFFF; break;
+                case PRIMARY: fill = 0xFF6CA8FF; edge = 0x00000000; break;
+                case DANGER: fill = amoled ? 0xFF2A100D : 0xFF3A1F1A; edge = 0xFFB4483D; break;
+                case ACCENT: fill = amoled ? 0xFF0E1A2C : 0xFF1F2A3A; edge = 0xFF4A78B8; break;
+                case FLOATING: fill = amoled ? 0xFF0E0E0E : 0xFF23211D; edge = amoled ? 0xFF2A2A2A : 0xFF3D3A32; break;
+                case ORB: fill = amoled ? 0xFF141414 : 0xFF2A2823; edge = amoled ? 0xFF303030 : 0xFF45413A; break;
+                case CONTROL: fill = amoled ? 0xFF111111 : 0xFF24221E; edge = amoled ? 0xFF262626 : 0xFF35322B; break;
+                default: fill = amoled ? 0xFF0A0A0A : 0xFF1C1B18; edge = amoled ? 0xFF1E1E1E : 0xFF35322B; break;
             }
-            setBaseTint(tintColor);
-            // soft top light: the upper part of the glass catches more light
-            int sheenTop = style == Style.PRIMARY ? 0x47FFFFFF : style == Style.FLOATING ? 0x0FFFFFFF : 0x14FFFFFF;
-            sheen.setShader(new LinearGradient(0, b.top, 0, b.top + Math.min(h, 96 * density),
-                    sheenTop, 0x00FFFFFF, Shader.TileMode.CLAMP));
-            int[] rimColors;
-            switch (style) {
-                case PRIMARY: rimColors = new int[] {0xB3FFFFFF, 0x33FFFFFF, 0x1AFFFFFF, 0x4DFFFFFF}; break;
-                case DANGER: rimColors = new int[] {0x99FF9A9A, 0x26FF6B6B, 0x26FF6B6B, 0x66FF6B6B}; break;
-                case ACCENT: rimColors = new int[] {0xCC9BDDFF, 0x405CC8FF, 0x265CC8FF, 0x805CC8FF}; break;
-                default: rimColors = new int[] {0x8CFFFFFF, 0x1FFFFFFF, 0x0FFFFFFF, 0x4DFFFFFF}; break;
-            }
-            rim.setShader(new LinearGradient(b.left, b.top, b.left + w, b.top + h, rimColors, null,
-                    Shader.TileMode.CLAMP));
-            sheen.setAlpha(alpha);
-            rim.setAlpha(alpha);
+            setBaseTint(fill);
+            rim.setColor(edge);
+            rim.setAlpha(Color.alpha(edge) * alpha / 255);
         }
 
         private void setBaseTint(int color) {
@@ -420,9 +392,9 @@ final class Glass {
             shader.setFloatUniform("radius", r / s);
             shader.setFloatUniform("bezel", Math.max(4f, Math.min(bezelDp() * density, Math.min(w, h) / 2f)) / s);
             shader.setFloatUniform("strength", strengthDp() * density / s);
-            shader.setFloatUniform("dispersion", style == Style.FLOATING ? 0.22f : 0.18f);
-            shader.setFloatUniform("saturation", style == Style.FLOATING ? 1.35f : 1.5f);
-            shader.setFloatUniform("specular", style == Style.ORB ? 0.55f : 0.4f);
+            shader.setFloatUniform("dispersion", 0.08f);
+            shader.setFloatUniform("saturation", 1.15f);
+            shader.setFloatUniform("specular", style == Style.ORB ? 0.7f : 0.6f);
             float blur = blurDp() * density / s;
             RenderEffect lens = RenderEffect.createRuntimeShaderEffect(shader, "content");
             RenderEffect frost = RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP);
@@ -505,7 +477,7 @@ final class Glass {
         if (!pointerUi) return;
         android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
         android.graphics.drawable.GradientDrawable lit = new android.graphics.drawable.GradientDrawable();
-        lit.setColor(0x1F9BDDFF);
+        lit.setColor(0x1F6CA8FF);
         s.addState(new int[] {android.R.attr.state_hovered}, lit);
         s.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         v.setBackground(s);
@@ -529,99 +501,46 @@ final class Glass {
     // background
 
     /**
-     * Animated backdrop: large, soft colour fields drifting slowly. Driven by the display's vsync
-     * (Choreographer) so it is perfectly smooth at any refresh rate, allocation free per frame,
-     * and stopped whenever the activity is not visible. AMOLED: pure black.
+     * The table under every page: warm graphite lit by one soft lamp from above. Static, so it
+     * costs nothing per frame; start/stop stay for callers. The lamp takes the Appearance colour
+     * (0 = the warm default lamp). AMOLED: pure black.
      */
-    static final class LiquidBackground extends Drawable implements Animatable, Choreographer.FrameCallback {
-        /** The default multi-colour "Aurora" palette. */
-        static final int[] AURORA = {0xFF1D4ED8, 0xFF6D28D9, 0xFF0891B2, 0xFFBE185D, 0xFF1E40AF};
-        static final int AURORA_BASE = 0xFF06080F;
-        private final int[] colors = AURORA.clone();
-        private static final float[][] PATH = {
-            // phase x, phase y, speed x, speed y, size
-            {0.0f, 1.6f, 0.050f, 0.037f, 0.62f},
-            {2.1f, 0.2f, 0.041f, 0.055f, 0.55f},
-            {4.2f, 3.5f, 0.058f, 0.032f, 0.50f},
-            {1.0f, 5.0f, 0.034f, 0.046f, 0.42f},
-            {5.4f, 2.4f, 0.045f, 0.060f, 0.38f},
-        };
+    static final class LiquidBackground extends Drawable implements Animatable {
+        /** Default lamp: warm white light on graphite. */
+        static final int LAMP = 0xFFFFE2B8;
+        static final int AURORA_BASE = 0xFF0F0E0C;
         private final Paint base = new Paint();
-        private final Paint blob = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RadialGradient[] shaders = new RadialGradient[AURORA.length];
-        private final android.graphics.Matrix m = new android.graphics.Matrix();
+        private final Paint lamp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final boolean amoled;
-        private boolean running;
-        private long startNanos;
-        private float baseTime = 17f; // a pleasing first frame for static rendering
-        private float time = 17f;
-        private float unit = -1;
-
-        private final android.os.PowerManager power;
-
-        /** Battery saver: a still background (the same picture, no per-frame redraws). */
-        private boolean powerSave() {
-            return power != null && power.isPowerSaveMode();
-        }
+        private int glow = LAMP;
 
         LiquidBackground(Context ctx) {
             amoled = amoled(ctx);
-            power = ctx.getSystemService(android.os.PowerManager.class);
-            blob.setBlendMode(BlendMode.SCREEN);
             Prefs p = new Prefs(ctx);
             setPalette(p.backgroundStyle() == Prefs.BG_CUSTOM ? p.backgroundColor() : 0);
         }
 
-        /**
-         * Sets the colours: 0 for the multi-colour Aurora palette, otherwise a palette derived
-         * from that colour (its hue spread a little either side, on a deep shade of itself, so
-         * white text stays readable on any choice).
-         */
+        /** 0 for the default warm lamp, otherwise a lamp of that colour on a deep shade of it. */
         void setPalette(int color) {
-            int[] blobs = palette(color);
-            System.arraycopy(blobs, 1, colors, 0, colors.length);
-            base.setColor(amoled ? Color.BLACK : blobs[0]);
-            unit = -1;
+            int[] pal = palette(color);
+            base.setColor(amoled ? Color.BLACK : pal[0]);
+            glow = pal[1];
+            lamp.setShader(null);
             invalidateSelf();
         }
 
-        /** {base, blob0..blob4} for a chosen colour (0 = Aurora). */
+        /** {table, lamp} for a chosen colour (0 = default lamp). The table stays dark for text. */
         static int[] palette(int color) {
-            int[] out = new int[1 + AURORA.length];
-            if (color == 0) {
-                out[0] = AURORA_BASE;
-                System.arraycopy(AURORA, 0, out, 1, AURORA.length);
-                return out;
-            }
+            if (color == 0) return new int[] {AURORA_BASE, LAMP};
             float[] hsv = new float[3];
             Color.colorToHSV(color, hsv);
-            float h = hsv[0], sat = hsv[1], val = hsv[2];
-            out[0] = Color.HSVToColor(new float[] {h, Math.min(sat, 0.7f) * 0.9f, 0.035f + 0.07f * val});
-            float[] hueShift = {0f, 24f, -24f, 48f, -12f};
-            float[] valScale = {1f, 0.8f, 0.9f, 0.7f, 0.95f};
-            float[] satScale = {1f, 0.95f, 0.9f, 0.85f, 1f};
-            for (int i = 0; i < AURORA.length; i++) {
-                float hh = ((h + hueShift[i] * Math.min(1f, sat * 1.5f)) % 360f + 360f) % 360f;
-                out[1 + i] = Color.HSVToColor(new float[] {hh, Math.min(1f, sat * satScale[i]),
-                        Math.min(1f, val * valScale[i])});
-            }
-            return out;
+            int table = Color.HSVToColor(new float[] {hsv[0], Math.min(hsv[1], 0.5f) * 0.6f, 0.05f + 0.03f * hsv[2]});
+            return new int[] {table, color | 0xFF000000};
         }
 
         @Override
         protected void onBoundsChange(Rect b) {
-            unit = -1;
-        }
-
-        private void ensureShaders(float u) {
-            if (unit == u) return;
-            unit = u;
-            for (int i = 0; i < colors.length; i++) {
-                int c = colors[i];
-                shaders[i] = new RadialGradient(0, 0, u * PATH[i][4],
-                        new int[] {(c & 0x00FFFFFF) | 0x8C000000, (c & 0x00FFFFFF) | 0x33000000, c & 0x00FFFFFF},
-                        new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
-            }
+            lamp.setShader(null);
         }
 
         @Override
@@ -629,60 +548,24 @@ final class Glass {
             Rect b = getBounds();
             c.drawRect(b, base);
             if (amoled || b.isEmpty()) return;
-            float w = b.width(), h = b.height();
-            float u = Math.max(w, h);
-            ensureShaders(u);
-            for (int i = 0; i < colors.length; i++) {
-                float[] p = PATH[i];
-                float cx = b.left + w * (0.5f + 0.45f * (float) Math.sin(p[0] + time * p[2]));
-                float cy = b.top + h * (0.5f + 0.45f * (float) Math.cos(p[1] + time * p[3]));
-                m.setTranslate(cx, cy);
-                shaders[i].setLocalMatrix(m);
-                blob.setShader(shaders[i]);
-                c.drawCircle(cx, cy, u * p[4], blob);
+            float r = Math.max(b.width(), b.height()) * 0.75f;
+            if (lamp.getShader() == null) {
+                lamp.setShader(new RadialGradient(b.exactCenterX(), b.top + b.height() * 0.18f, r,
+                        new int[] {(glow & 0x00FFFFFF) | 0x1F000000, (glow & 0x00FFFFFF) | 0x0A000000, glow & 0x00FFFFFF},
+                        new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             }
-        }
-
-        /**
-         * The colour fields move about 1 px per 33 ms, so 30 updates a second look exactly as
-         * smooth as the display rate while every glass layer re-renders 2-4x less often (on a
-         * 120 Hz phone: a quarter of the GPU work and battery of drawing every vsync).
-         */
-        private static final long FRAME_NANOS = 33_000_000L;
-        private long lastDrawNanos;
-
-        @Override
-        public void doFrame(long frameTimeNanos) {
-            if (!running) return;
-            if (startNanos == 0) startNanos = frameTimeNanos;
-            if (frameTimeNanos - lastDrawNanos >= FRAME_NANOS - 2_000_000L) {
-                lastDrawNanos = frameTimeNanos;
-                // half speed in the headset: large moving colour fields are tiring in VR
-                time = baseTime + (frameTimeNanos - startNanos) / 1e9f * (BuildConfig.QUEST ? 0.5f : 1f);
-                invalidateSelf();
-            }
-            Choreographer.getInstance().postFrameCallback(this);
+            c.drawRect(b, lamp);
         }
 
         @Override
-        public void start() {
-            if (amoled || running || reduceMotion() || powerSave()) return;
-            running = true;
-            baseTime = time; // continue where it paused
-            startNanos = 0;
-            lastDrawNanos = 0;
-            Choreographer.getInstance().postFrameCallback(this);
-        }
+        public void start() {}
 
         @Override
-        public void stop() {
-            running = false;
-            Choreographer.getInstance().removeFrameCallback(this);
-        }
+        public void stop() {}
 
         @Override
         public boolean isRunning() {
-            return running;
+            return false;
         }
 
         @Override

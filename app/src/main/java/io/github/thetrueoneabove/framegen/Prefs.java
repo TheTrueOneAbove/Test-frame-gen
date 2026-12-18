@@ -69,6 +69,12 @@ public final class Prefs {
 
     public int theme() { return clamp(sp.getInt("theme", THEME_GLASS), 0, 1); }
 
+    /**
+     * Real liquid glass: the dock and floating buttons refract the page under them. Off on
+     * phones (flat light-table sheets), on in the headset where the glass reads as depth.
+     */
+    public boolean liquidGlass() { return sp.getBoolean("liquidGlass", BuildConfig.QUEST); }
+
     public static final int BG_AURORA = 0;
     public static final int BG_CUSTOM = 1;
     public static final int DEFAULT_BG_COLOR = 0xFF3B82F6;
