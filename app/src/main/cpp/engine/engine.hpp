@@ -239,6 +239,7 @@ private:
     std::chrono::steady_clock::time_point quietUntil_{};
     std::chrono::steady_clock::time_point recoverWatchUntil_{};
     std::chrono::seconds holdTime_{20};
+    bool fullResDemoted_ = false; ///< the governor dropped ZeroFG/Ghost/Extrap this session
     bool lsfgFailed_ = false;     ///< sticky until config changes
     std::string lsfgError_;
     std::string zerofgError_;     ///< non-empty: ZeroFG failed, sticky until config changes
