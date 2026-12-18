@@ -372,6 +372,7 @@ void Engine::renderLoop() {
             }
             zerofgError_.clear();
             ghostError_.clear();
+            fullResDemoted_ = false;
             presenter_->setPreRotate(cfg.preRotate);
             if (cfg.protectGame != active_.protectGame && !cfg.protectGame)
                 protectLevel_ = 0;
@@ -1497,7 +1498,12 @@ void Engine::updateEffective() {
     if (l >= 1 && sessionProcessor_ == Processor::LsfgCpu)
         eff.backend = Backend::Builtin; // first step: the CPU takes over the motion search
     // the full-resolution generators have no lighter setting: the first step is the built-in one
-    if (l >= 1 && (eff.backend == Backend::ZeroFg || eff.backend == Backend::Ghost || eff.backend == Backend::Extrap))
+    const bool fullRes = eff.backend == Backend::ZeroFg || eff.backend == Backend::Ghost || eff.backend == Backend::Extrap;
+    if (fullRes && l >= 1)
+        fullResDemoted_ = true;
+    // once dropped, stay on built-in until the settings change: each rebuild recompiles its pipelines
+    // mid-game, so bouncing back every holdTime_ stalls the game again and again
+    if (fullRes && fullResDemoted_)
         eff.backend = Backend::Builtin;
     if (l >= 3) { // the built-in generator is much cheaper than LSFG; plain bilinear scaling
         eff.backend = Backend::Builtin;
