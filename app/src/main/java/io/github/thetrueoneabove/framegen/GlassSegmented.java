@@ -5,10 +5,8 @@ import android.animation.ArgbEvaluator;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -40,7 +38,6 @@ final class GlassSegmented extends FrameLayout {
     private final Paint trackEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint thumbFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint thumbEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint thumbGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final ArgbEvaluator argb = new ArgbEvaluator();
     private final int onColor;
@@ -55,7 +52,6 @@ final class GlassSegmented extends FrameLayout {
     private boolean dragging;
     private float downX;
     private VelocityTracker velocity;
-    private int shaderW = -1;
 
     private static final FloatPropertyCompat<GlassSegmented> POS =
             new FloatPropertyCompat<GlassSegmented>("thumb") {
@@ -80,14 +76,15 @@ final class GlassSegmented extends FrameLayout {
         offColor = ctx.getColor(R.color.fg_text_2);
         int accent = ctx.getColor(R.color.fg_accent);
 
-        trackFill.setColor(Glass.amoled(ctx) ? 0x14FFFFFF : 0x1F000000);
+        trackFill.setColor(Glass.amoled(ctx) ? 0xFF0A0A0A : 0xFF14130F);
         trackEdge.setStyle(Paint.Style.STROKE);
         trackEdge.setStrokeWidth(Math.max(1f, 0.75f * dp));
-        trackEdge.setColor(0x1AFFFFFF);
+        trackEdge.setColor(ctx.getColor(R.color.fg_hairline));
         thumbEdge.setStyle(Paint.Style.STROKE);
         thumbEdge.setStrokeWidth(Math.max(1f, dp));
-        thumbGlow.setColor((accent & 0x00FFFFFF) | 0x33000000);
-        thumbGlow.setMaskFilter(new android.graphics.BlurMaskFilter(8 * dp, android.graphics.BlurMaskFilter.Blur.NORMAL));
+        // flat blue-pencil thumb on a recessed sheet track
+        thumbFill.setColor((accent & 0x00FFFFFF) | 0x33000000);
+        thumbEdge.setColor((accent & 0x00FFFFFF) | 0x66000000);
 
         row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -97,7 +94,7 @@ final class GlassSegmented extends FrameLayout {
             t.setText(labels[i]);
             t.setGravity(Gravity.CENTER);
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.sp(13.5f));
-            t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            t.setTypeface(UiKit.medium(ctx));
             t.setMaxLines(1);
             t.setEllipsize(TextUtils.TruncateAt.END);
             t.setPadding(Math.round(6 * dp), 0, Math.round(6 * dp), 0);
@@ -197,16 +194,6 @@ final class GlassSegmented extends FrameLayout {
         float right = Math.min(w - inset, cx + tw / 2f);
         rect.set(left, inset, right, h - inset);
         float tr = (h - 2 * inset) / 2f;
-        if (shaderW != (int) h) {
-            shaderW = (int) h;
-            int accent = getContext().getColor(R.color.fg_accent);
-            int accent2 = getContext().getColor(R.color.fg_accent_2);
-            thumbFill.setShader(new LinearGradient(0, 0, 0, h,
-                    (accent & 0x00FFFFFF) | 0x4D000000, (accent2 & 0x00FFFFFF) | 0x38000000, Shader.TileMode.CLAMP));
-            thumbEdge.setShader(new LinearGradient(0, 0, 0, h,
-                    0x73FFFFFF, (accent & 0x00FFFFFF) | 0x40000000, Shader.TileMode.CLAMP));
-        }
-        c.drawRoundRect(rect, tr, tr, thumbGlow);
         c.drawRoundRect(rect, tr, tr, thumbFill);
         rect.inset(thumbEdge.getStrokeWidth() / 2f, thumbEdge.getStrokeWidth() / 2f);
         c.drawRoundRect(rect, tr, tr, thumbEdge);

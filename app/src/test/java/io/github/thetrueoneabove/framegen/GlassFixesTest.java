@@ -145,12 +145,12 @@ public class GlassFixesTest {
         int[] aurora = Glass.LiquidBackground.palette(0);
         assertEquals(Glass.LiquidBackground.AURORA_BASE, aurora[0]);
         int[] red = Glass.LiquidBackground.palette(0xFFEF4444);
-        assertEquals(6, red.length);
+        assertEquals(2, red.length);
         float[] hsv = new float[3];
         Color.colorToHSV(red[0], hsv);
         assertTrue("base stays dark for readable text", hsv[2] < 0.12f);
         Color.colorToHSV(red[1], hsv);
-        assertTrue("main glow keeps the chosen hue", hsv[0] < 10f || hsv[0] > 350f);
+        assertTrue("lamp keeps the chosen hue", hsv[0] < 10f || hsv[0] > 350f);
 
         assertEquals(Integer.valueOf(0xFFEF4444), MainActivity.parseHex("#ef4444"));
         assertEquals(Integer.valueOf(0xFF00FF00), MainActivity.parseHex("00FF00"));

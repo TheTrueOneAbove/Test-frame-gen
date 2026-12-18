@@ -72,6 +72,7 @@ public class GlassLensTest {
         assertTrue("AGSL lens must compile", Glass.lensSupported());
         Activity act = Robolectric.buildActivity(Activity.class).setup().get();
         act.setTheme(R.style.AppTheme);
+        new Prefs(act).putBool("liquidGlass", true); // the lens is opt-in on phones
         GlassHost host = new GlassHost(act);
         host.setBackdrop(new Stripes());
         FrameLayout page = new FrameLayout(act);

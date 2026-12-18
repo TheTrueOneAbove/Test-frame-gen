@@ -362,12 +362,17 @@ final class UiKit {
         row.addView(b, lp);
     }
 
+    /** IBM Plex Sans at weight 500, the app's label voice. */
+    static android.graphics.Typeface medium(Context c) {
+        return android.graphics.Typeface.create(c.getResources().getFont(R.font.plex_sans), 500, false);
+    }
+
     /** Small rounded label, e.g. "Recommended". */
     TextView badge(String text, int colorRes) {
         TextView t = new TextView(ctx);
         t.setText(text);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp(11));
-        t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        t.setTypeface(medium(ctx));
         int c = color(colorRes);
         t.setTextColor(c);
         GradientDrawable bg = new GradientDrawable();
@@ -416,12 +421,7 @@ final class UiKit {
 
         @Override
         protected void onSizeChanged(int w, int h, int ow, int oh) {
-            if (color == 0) {
-                fill.setShader(new android.graphics.SweepGradient(w / 2f, h / 2f, new int[] {0xFF1D4ED8, 0xFF6D28D9,
-                    0xFFBE185D, 0xFF0891B2, 0xFF1D4ED8}, null));
-            } else {
-                fill.setColor(color);
-            }
+            fill.setColor(color == 0 ? Glass.LiquidBackground.LAMP : color); // 0 = the default warm lamp
         }
 
         @Override

@@ -6,10 +6,8 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.util.AttributeSet;
 import android.util.TypedValue;
@@ -53,7 +51,6 @@ public final class GlassNavBar extends FrameLayout {
     private final float dp;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final ArgbEvaluator argb = new ArgbEvaluator();
     private final int onColor;
@@ -64,7 +61,6 @@ public final class GlassNavBar extends FrameLayout {
     private int selected = -1;
     /** indicator position in item units */
     private float pos;
-    private int shaderSize = -1;
 
     private static final FloatPropertyCompat<GlassNavBar> POS = new FloatPropertyCompat<GlassNavBar>("indicator") {
         @Override
@@ -94,8 +90,8 @@ public final class GlassNavBar extends FrameLayout {
         labelOff = ctx.getColor(R.color.fg_text_3);
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(Math.max(1f, dp));
-        glow.setColor((onColor & 0x00FFFFFF) | 0x2E000000);
-        glow.setMaskFilter(new android.graphics.BlurMaskFilter(10 * dp, android.graphics.BlurMaskFilter.Blur.NORMAL));
+        fill.setColor((onColor & 0x00FFFFFF) | 0x2E000000);
+        edge.setColor((onColor & 0x00FFFFFF) | 0x59000000);
 
         strip = new LinearLayout(ctx);
         strip.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
@@ -139,7 +135,7 @@ public final class GlassNavBar extends FrameLayout {
         TextView label = new TextView(ctx);
         label.setText(m.getTitle());
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.sp(11.5f));
-        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        label.setTypeface(UiKit.medium(ctx));
         label.setMaxLines(1);
         label.setPadding(0, Math.round(4 * dp), 0, 0);
         label.setVisibility(showLabels ? VISIBLE : GONE);
@@ -259,23 +255,10 @@ public final class GlassNavBar extends FrameLayout {
         }
         rect.set(cx - iw / 2f, cy - ih / 2f, cx + iw / 2f, cy + ih / 2f);
         float r = Math.min(iw, ih) / 2f;
-        int size = Math.round(ih);
-        if (shaderSize != size) {
-            shaderSize = size;
-            int accent2 = getContext().getColor(R.color.fg_accent_2);
-            fill.setShader(new LinearGradient(0, -ih / 2f, 0, ih / 2f,
-                    (onColor & 0x00FFFFFF) | 0x3D000000, (accent2 & 0x00FFFFFF) | 0x2B000000, Shader.TileMode.CLAMP));
-            edge.setShader(new LinearGradient(0, -ih / 2f, 0, ih / 2f,
-                    0x66FFFFFF, (onColor & 0x00FFFFFF) | 0x33000000, Shader.TileMode.CLAMP));
-        }
-        c.drawRoundRect(rect, r, r, glow);
-        c.save();
-        c.translate(0, cy);
-        rect.offset(0, -cy);
+        // flat blue-pencil tab: a tinted fill and a hairline, no glow
         c.drawRoundRect(rect, r, r, fill);
         rect.inset(edge.getStrokeWidth() / 2f, edge.getStrokeWidth() / 2f);
         c.drawRoundRect(rect, r, r, edge);
-        c.restore();
     }
 
     /** For tests and screenshots: the running indicator animation, if any. */

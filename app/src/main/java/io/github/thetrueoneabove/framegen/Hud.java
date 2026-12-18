@@ -38,7 +38,7 @@ final class Hud {
         view.setTextColor(Color.WHITE);
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         view.setShadowLayer(3f, 1f, 1f, Color.BLACK);
-        view.setBackgroundColor(0x66000000);
+        view.setBackgroundColor(0x990F0E0C); // warm table black, readable over any game
         int pad = (int) (4 * view.getResources().getDisplayMetrics().density);
         view.setPadding(pad * 2, pad, pad * 2, pad);
     }
