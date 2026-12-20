@@ -6,7 +6,9 @@
 #include "lsfg-vk-common/vulkan/shader.hpp"
 #include "lsfg-vk-common/vulkan/vulkan.hpp"
 
+#include <array>
 #include <cstddef>
+#include <exception>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -252,7 +254,7 @@ namespace {
             }
         }
 
-        if (!f.writeNoFormat)
+        if (!f.writeNoFormat && id < LSFG4_FIRST) // LSFG 4 mixes formats: needs writeNoFormat
             setStorageFormats(data, id);
 
         const size_t words = data.size() / 4;
@@ -368,6 +370,74 @@ bool backend::expectedDxbcBindings(uint32_t dxbcId, BindingCounts& out) {
     return false;
 }
 
+namespace {
+    // Derived from ARMSX3's Lsfg4Chain (GPL-2.0-or-later, Eden PR #4263).
+    constexpr std::array<Lsfg4Layout, LSFG4_LAST - LSFG4_FIRST + 1> LSFG4_LAYOUTS{{
+        {true, false, true, 1, 8},   // 401
+        {false, false, true, 1, 3},  // 402
+        {false, true, true, 4, 2},   // 403
+        {true, true, true, 13, 1},   // 404
+        {false, true, true, 9, 3},   // 405
+        {false, true, false, 3, 4},  // 406
+        {false, true, false, 4, 4},  // 407
+        {false, true, false, 4, 4},  // 408
+        {false, true, false, 4, 4},  // 409
+        {false, true, true, 5, 1},   // 410
+        {false, true, true, 9, 4},   // 411
+        {false, true, false, 4, 4},  // 412
+        {false, true, false, 4, 4},  // 413
+        {false, true, false, 4, 4},  // 414
+        {false, true, true, 5, 1},   // 415
+        {false, true, false, 1, 2},  // 416
+        {false, true, false, 2, 2},  // 417
+        {false, true, false, 4, 2},  // 418
+        {false, true, false, 2, 4},  // 419
+        {false, true, false, 6, 4},  // 420
+        {false, true, false, 4, 4},  // 421
+        {false, true, true, 10, 2},  // 422
+        {false, true, false, 2, 2},  // 423
+        {false, true, false, 2, 2},  // 424
+        {false, true, false, 2, 2},  // 425
+        {false, true, true, 4, 2},   // 426
+        {false, true, false, 4, 2},  // 427
+        {false, true, false, 3, 2},  // 428
+        {false, true, false, 2, 2},  // 429
+        {false, true, false, 2, 2},  // 430
+        {false, true, false, 2, 2},  // 431
+        {false, false, true, 4, 4},  // 432
+    }};
+
+    std::vector<lsvk::Shader> buildLsfg4(const lsvk::Vulkan& vk,
+            const ResourceMap& resources, const DeviceFeatures& features) {
+        std::vector<lsvk::Shader> out;
+        if (!features.writeNoFormat || !hasLsfg4(resources))
+            return out;
+        try {
+            out.reserve(LSFG4_LAYOUTS.size());
+            for (uint32_t id = LSFG4_FIRST; id <= LSFG4_LAST; id++) {
+                const Lsfg4Layout& l = lsfg4Layout(id);
+                out.emplace_back(vk, prepareSpirv(resources.at(id), id, features),
+                    l.sampled, l.storage, l.uniform ? 1U : 0U,
+                    (l.border ? 1U : 0U) + (l.clamp ? 1U : 0U));
+            }
+        } catch (const std::exception&) {
+            out.clear(); // LSFG 4 is optional: keep 3.1 working
+        }
+        return out;
+    }
+}
+
+const Lsfg4Layout& backend::lsfg4Layout(uint32_t id) {
+    return LSFG4_LAYOUTS.at(id - LSFG4_FIRST);
+}
+
+bool backend::hasLsfg4(const ResourceMap& resources) {
+    for (uint32_t id = LSFG4_FIRST; id <= LSFG4_LAST; id++)
+        if (resources.find(id) == resources.end())
+            return false;
+    return true;
+}
+
 ShaderRegistry backend::buildShaderRegistry(const lsvk::Vulkan& vk, bool fp16, bool perf,
         const ResourceMap& resources, const DeviceFeatures& features) {
     // patch the generate shader (patch first: it removes a capability)
@@ -384,7 +454,7 @@ ShaderRegistry backend::buildShaderRegistry(const lsvk::Vulkan& vk, bool fp16, b
     const Info& gen = info(256, false);
 
     if (!perf) {
-        return {
+        return ShaderRegistry{
             .mipmaps = shader(255, false),
             .generate = lsvk::Shader(vk, generate_data, gen.sampled, gen.storage, gen.buffers, gen.samplers),
             .active = {
@@ -421,12 +491,13 @@ ShaderRegistry backend::buildShaderRegistry(const lsvk::Vulkan& vk, bool fp16, b
                     shader(274, false)
                 }
             },
+            .lsfg4 = buildLsfg4(vk, resources, features),
             .is_fp16 = fp16,
             .is_perf = false
         };
     }
 
-    return {
+    return ShaderRegistry{
         .mipmaps = shader(255, false),
         .generate = lsvk::Shader(vk, generate_data, gen.sampled, gen.storage, gen.buffers, gen.samplers),
         .active = {
@@ -463,6 +534,7 @@ ShaderRegistry backend::buildShaderRegistry(const lsvk::Vulkan& vk, bool fp16, b
                 shader(274, true)
             }
         },
+        .lsfg4 = buildLsfg4(vk, resources, features),
         .is_fp16 = fp16,
         .is_perf = true
     };

@@ -504,7 +504,7 @@ bool Engine::ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std:
     const size_t generated = lsfgGenTarget_ > 0 ? std::min(lsfgGenTarget_, maxGenerated) : maxGenerated;
     if (lsfg_.context != nullptr && lsfg_.width == width && lsfg_.height == height &&
         lsfg_.generated == generated && lsfg_.flowScale == cfg.lsfgFlowScale &&
-        lsfg_.perf == cfg.lsfgPerformance && lsfg_.fp16 == cfg.allowFp16)
+        lsfg_.perf == cfg.lsfgPerformance && lsfg_.fp16 == cfg.allowFp16 && lsfg_.model4 == cfg.lsfgModel4)
         return true;
 
     // Same shader set: keep the compiled pipelines, only rebuild the context.
@@ -517,7 +517,7 @@ bool Engine::ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std:
         lsfg_.destSets.clear();
         vkResetDescriptorPool(ctx_.device, setPool_, 0);
         try {
-            lsfg_.context = &lsfg_.instance->openContext(width, height, cfg.lsfgFlowScale, generated);
+            lsfg_.context = &lsfg_.instance->openContext(width, height, cfg.lsfgFlowScale, generated, cfg.lsfgModel4);
         } catch (const std::exception& e) {
             err = e.what();
             destroyBackends();
@@ -562,7 +562,7 @@ bool Engine::ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std:
         lsfg_.instance = std::make_unique<lsfgvk::backend::Instance>(
             ctx_.phys, ctx_.device, ctx_.queue, ctx_.family, f, resources, cfg.allowFp16,
             cfg.lsfgPerformance, cacheDir_ + kLsfgPipelineCacheName);
-        lsfg_.context = &lsfg_.instance->openContext(width, height, cfg.lsfgFlowScale, generated);
+        lsfg_.context = &lsfg_.instance->openContext(width, height, cfg.lsfgFlowScale, generated, cfg.lsfgModel4);
     } catch (const std::exception& e) {
         lsfg_.instance.reset();
         lsfg_ = LsfgState{};
@@ -598,11 +598,13 @@ bool Engine::finishLsfg(uint32_t width, uint32_t height, size_t generated, const
     lsfg_.flowScale = cfg.lsfgFlowScale;
     lsfg_.perf = cfg.lsfgPerformance;
     lsfg_.fp16 = cfg.allowFp16;
+    lsfg_.model4 = cfg.lsfgModel4;
     backendW_ = width;
     backendH_ = height;
     frameIndex_ = 0;
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "LSFG x%zu (%s, %s)", generated + 1,
+    std::snprintf(buf, sizeof(buf), "LSFG %s x%zu (%s, %s)",
+                  lsfg_.instance->isLsfg4(*lsfg_.context) ? "4" : "3.1", generated + 1,
                   cfg.lsfgPerformance ? "performance" : "quality",
                   lsfg_.instance->usesFp16() ? "fp16" : "fp32");
     setStatus(buf);
@@ -1515,6 +1517,7 @@ void Engine::updateEffective() {
     const Config& o = effective_;
     const bool rebuild = eff.backend != o.backend || eff.multiplier != o.multiplier ||
                          eff.lsfgFlowScale != o.lsfgFlowScale || eff.lsfgPerformance != o.lsfgPerformance ||
+                         eff.lsfgModel4 != o.lsfgModel4 ||
                          eff.allowFp16 != o.allowFp16 || eff.builtinFlowScale != o.builtinFlowScale;
     if (rebuild && (sessionProcessor_ == Processor::Gpu || sessionProcessor_ == Processor::LsfgCpu)) {
         destroyBackends();

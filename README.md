@@ -504,6 +504,11 @@ FrameGen reads only the frame-generation shaders from it:
   used. Every translated shader is checked against the descriptor layout
   LSFG binds.
 
+**LSFG 4** (Lossless Scaling 3.3 and newer): turn on **Tune → LSFG → LSFG 4
+model**. Re-import the DLL after updating Lossless Scaling. LSFG 4 needs
+format-less storage writes; if the DLL or GPU lacks it, FrameGen uses 3.1 and
+the status line says which model is running.
+
 The shaders are stored in app-private storage and FrameGen deletes its copy of
 the DLL. Nothing is downloaded, bundled, or uploaded.
 
@@ -743,6 +748,10 @@ pages (phone portrait/landscape, Quest panel) to `app/build/screens/`.
 ## Credits & license
 * **lsfg-vk** by PancakeTAS and contributors: the LSFG backend is ported from
   its 2.0 backend (GPL-3.0).
+* **ARMSX3** (from Eden PR #4263 by Camille LaVey), GPL-2.0-or-later: the LSFG 4
+  pass graph and descriptor layouts in
+  `app/src/main/cpp/lsfg/backend/src/shaderchains/lsfg4.cpp` are ported from its
+  `Lsfg4Chain.cpp`.
 * **Lossless Scaling** by THS: the LSFG shaders come from the user's own copy;
   none are distributed here.
 * **DXVK's DXBC compiler** by Philip Rebohle and contributors (zlib license),

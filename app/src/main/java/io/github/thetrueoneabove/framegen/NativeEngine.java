@@ -57,7 +57,7 @@ public final class NativeEngine {
         if (handle == 0) return;
         nativeSetConfig(handle, p.backend(), p.multiplier(), p.lsfgFlowScale(), p.lsfgPerformance(),
                 p.allowFp16(), p.builtinFlowScale(), p.adaptive(), p.preRotate(), p.vsyncAlign(),
-                bypass, p.processor(), p.protectGame(), p.fsr(), p.sharpness());
+                bypass, p.processor(), p.protectGame(), p.fsr(), p.sharpness(), p.lsfgModel4());
     }
 
     public synchronized void setDisplayRefresh(float hz) {
@@ -118,7 +118,8 @@ public final class NativeEngine {
     private static native void nativeSetConfig(long h, int backend, int multiplier,
             float lsfgFlowScale, boolean lsfgPerformance, boolean allowFp16,
             float builtinFlowScale, boolean adaptive, boolean preRotate, boolean vsyncAlign,
-            boolean bypass, int processor, boolean protectGame, boolean fsr, float sharpness);
+            boolean bypass, int processor, boolean protectGame, boolean fsr, float sharpness,
+            boolean lsfgModel4);
     private static native void nativeSetDisplayRefresh(long h, float hz);
     private static native void nativeStart(long h);
     private static native void nativeStop(long h);
