@@ -4,6 +4,7 @@
 // gamma -> delta -> generate) is unchanged from upstream.
 
 #include "lsfg-vk-backend/lsfgvk.hpp"
+#include "context.hpp"
 #include "extraction/dll_reader.hpp"
 #include "extraction/dxbc_translate.hpp"
 #include "extraction/shader_registry.hpp"
@@ -80,18 +81,18 @@ namespace lsfgvk::backend {
     };
 
     /// context class
-    class ContextImpl {
+    class Lsfg31Context final : public ContextImpl {
     public:
-        ContextImpl(const InstanceImpl& instance,
+        Lsfg31Context(const InstanceImpl& instance,
             VkExtent2D extent, float flow, bool perf, size_t count);
 
-        void scheduleFrames();
+        void scheduleFrames() override;
 
-        [[nodiscard]] ImageRef source(size_t frameIndex) const {
+        [[nodiscard]] ImageRef source(size_t frameIndex) const override {
             const auto& img = (frameIndex % 2 == 0) ? sourceImages.first : sourceImages.second;
             return { img.handle(), img.imageview() };
         }
-        [[nodiscard]] ImageRef dest(size_t i) const {
+        [[nodiscard]] ImageRef dest(size_t i) const override {
             const auto& img = destImages.at(i);
             return { img.handle(), img.imageview() };
         }
@@ -139,6 +140,32 @@ namespace {
     constexpr uint32_t CACHE_VERSION = 1;
 }
 
+namespace {
+    /// Lossless Scaling 3.3+ ships LSFG 4 as DXBC at ids 401..432: translate
+    /// all of them or none (LSFG 4 is optional, 3.1 keeps working without it).
+    void addLsfg4(const ResourceMap& all, ResourceMap& kept) {
+        ResourceMap out;
+        try {
+            for (uint32_t id = LSFG4_FIRST; id <= LSFG4_LAST; id++) {
+                auto it = all.find(id);
+                if (it == all.end() || !backend::isDxbc(it->second))
+                    return;
+                BindingCounts got{};
+                auto spirv = backend::translateDxbc(it->second, &got);
+                const Lsfg4Layout& l = backend::lsfg4Layout(id);
+                if (got.buffers != (l.uniform ? 1U : 0U) ||
+                        got.samplers != (l.border ? 1U : 0U) + (l.clamp ? 1U : 0U) ||
+                        got.sampledImages != l.sampled || got.storageImages != l.storage)
+                    return;
+                out[id] = std::move(spirv);
+            }
+        } catch (const std::exception&) {
+            return;
+        }
+        kept.merge(out);
+    }
+}
+
 ResourceMap backend::extractShaderResources(const std::filesystem::path& dll) {
     ResourceMap all;
     try {
@@ -153,8 +180,10 @@ ResourceMap backend::extractShaderResources(const std::filesystem::path& dll) {
         if (id >= MIN_RESOURCE_ID && id <= MAX_RESOURCE_ID && data.size() >= 4 &&
                 data[0] == 0x03 && data[1] == 0x02 && data[2] == 0x23 && data[3] == 0x07)
             kept.emplace(id, data);
-    if (backend::hasShaderSet(kept, false) || backend::hasShaderSet(kept, true))
+    if (backend::hasShaderSet(kept, false) || backend::hasShaderSet(kept, true)) {
+        addLsfg4(all, kept);
         return kept;
+    }
 
     // Older builds only ship the DXBC (Direct3D) originals at ids 255..302:
     // translate them with DXVK's compiler into the fp32 SPIR-V slots
@@ -186,6 +215,7 @@ ResourceMap backend::extractShaderResources(const std::filesystem::path& dll) {
     if (!backend::hasShaderSet(kept, false))
         throw backend::error("This Lossless.dll does not contain the LSFG 3.1 frame generation "
             "shaders (Lossless Scaling 3.x is required)");
+    addLsfg4(all, kept);
     return kept;
 }
 
@@ -273,18 +303,33 @@ bool Instance::usesFp16() const {
     return this->m_impl->getShaderRegistry().is_fp16;
 }
 
+bool Instance::isLsfg4(const Context& context) const { // NOLINT (static)
+    return context.isLsfg4();
+}
+
+bool Instance::hasLsfg4() const {
+    return !this->m_impl->getShaderRegistry().lsfg4.empty();
+}
+
 bool Instance::isPerformance() const {
     return this->m_impl->getShaderRegistry().is_perf;
 }
 
 Context& Instance::openContext(uint32_t width, uint32_t height, float flowScale,
-        size_t generated) {
+        size_t generated, bool lsfg4) {
     if (generated < 1)
         throw backend::error("at least one generated frame is required");
     flowScale = std::clamp(flowScale, 0.25F, 1.0F);
     const VkExtent2D extent{ width, height };
+    const auto& lsfg4Shaders = this->m_impl->getShaderRegistry().lsfg4;
+    if (lsfg4 && !lsfg4Shaders.empty()) {
+        try {
+            return *this->m_contexts.emplace_back(createLsfg4Context(this->m_impl->getVulkan(),
+                lsfg4Shaders, extent, flowScale, this->isPerformance(), generated)).get();
+        } catch (const std::exception&) {} // fall back to LSFG 3.1 below
+    }
     try {
-        return *this->m_contexts.emplace_back(std::make_unique<ContextImpl>(*this->m_impl,
+        return *this->m_contexts.emplace_back(std::make_unique<Lsfg31Context>(*this->m_impl,
             extent, 1.0F / flowScale, this->isPerformance(), generated)).get();
     } catch (const std::exception& e) {
         throw backend::error("Unable to create LSFG context", e);
@@ -362,7 +407,7 @@ namespace {
     }
 }
 
-ContextImpl::ContextImpl(const InstanceImpl& instance,
+Lsfg31Context::Lsfg31Context(const InstanceImpl& instance,
             VkExtent2D extent, float flow, bool perf, size_t count) :
         sourceImages(createSourceImages(instance.getVulkan(), extent)),
         destImages(createDestImages(instance.getVulkan(), extent, count)),
@@ -520,7 +565,7 @@ void Instance::scheduleFrames(Context& context) { // NOLINT (static)
     }
 }
 
-void ContextImpl::scheduleFrames() {
+void Lsfg31Context::scheduleFrames() {
     // wait for previous batch (its command buffers are re-recorded below)
     this->waitLast();
     this->cmdbufFence.reset(this->ctx.vk);

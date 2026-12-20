@@ -13,7 +13,7 @@ Tinkerers on Android phones (Samsung Galaxy S25 class, Snapdragon/Adreno) who pl
 FrameGen captures a running game's frames and inserts generated frames between them, raising the frame rate you see. Success: the user can pick, compare and tune a generator quickly, see what the engine is actually doing (backend, fps, fallbacks), and diagnose crashes from the in-app log.
 
 ## Positioning
-Several interchangeable frame-generation engines in one app (LSFG 3.1 via the user's own Lossless.dll, a built-in motion-compensated interpolator, ZeroFG, Ghost, low-latency extrapolation, Pan, CPU modes), with FSR 1 upscaling, Shizuku/root options and an AI assistant, all on-device.
+Several interchangeable frame-generation engines in one app (LSFG 3.1 and LSFG 4 via the user's own Lossless.dll, a built-in motion-compensated interpolator, ZeroFG, Ghost, low-latency extrapolation, Pan, CPU modes), with FSR 1 upscaling, Shizuku/root options and an AI assistant, all on-device.
 
 ## Operating Context
 Opened before or between game sessions, often in a dim room, sometimes on a Samsung DeX monitor. An overlay HUD runs over the game. Root/Shizuku users toggle privileged options. Logs are viewed and shared from the app.

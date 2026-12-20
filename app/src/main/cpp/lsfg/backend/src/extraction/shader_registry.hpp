@@ -31,6 +31,8 @@ namespace lsfgvk::backend {
         lsvk::Shader generate;
         Shaders active; //!< quality or performance set
 
+        std::vector<lsvk::Shader> lsfg4; //!< LSFG 4 chain (index = id - 401), empty if unavailable
+
         bool is_fp16; //!< whether the fp16 shader variants were loaded
         bool is_perf; //!< whether the performance set was loaded
     };
@@ -58,5 +60,22 @@ namespace lsfgvk::backend {
     /// descriptor counts the backend binds for a DXBC resource id (255..302);
     /// false when the id is not used by the backend
     bool expectedDxbcBindings(uint32_t dxbcId, BindingCounts& out);
+
+    /// LSFG 4 (Lossless Scaling 3.3+) shaders: DXBC ids 401..432
+    constexpr uint32_t LSFG4_FIRST = 401;
+    constexpr uint32_t LSFG4_LAST = 432;
+
+    /// bindings of one LSFG 4 shader: uniform buffer, border sampler,
+    /// clamp sampler, sampled and storage image counts
+    struct Lsfg4Layout {
+        bool uniform, border, clamp;
+        uint32_t sampled, storage;
+    };
+
+    /// layout of an LSFG 4 shader (id in 401..432)
+    const Lsfg4Layout& lsfg4Layout(uint32_t id);
+
+    /// whether all LSFG 4 shaders are present
+    bool hasLsfg4(const ResourceMap& resources);
 
 }

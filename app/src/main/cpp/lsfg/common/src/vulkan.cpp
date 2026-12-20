@@ -51,6 +51,7 @@ namespace {
             .CmdBindPipeline = dpa<PFN_vkCmdBindPipeline>(d, "vkCmdBindPipeline"),
             .CmdBindDescriptorSets = dpa<PFN_vkCmdBindDescriptorSets>(d, "vkCmdBindDescriptorSets"),
             .CmdDispatch = dpa<PFN_vkCmdDispatch>(d, "vkCmdDispatch"),
+            .CmdClearColorImage = dpa<PFN_vkCmdClearColorImage>(d, "vkCmdClearColorImage"),
             .QueueSubmit = dpa<PFN_vkQueueSubmit>(d, "vkQueueSubmit"),
             .AllocateDescriptorSets = dpa<PFN_vkAllocateDescriptorSets>(d, "vkAllocateDescriptorSets"),
             .FreeDescriptorSets = dpa<PFN_vkFreeDescriptorSets>(d, "vkFreeDescriptorSets"),

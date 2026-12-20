@@ -870,6 +870,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                     customized();
                     pushSettings();
                 });
+        ui.toggle(lsfg, "LSFG 4 model", "Newer model from Lossless Scaling 3.3+. Falls back to 3.1 if your DLL or GPU lacks it",
+                prefs.lsfgModel4(), v -> setBool("lsfg4", v));
         ui.toggle(lsfg, "Performance mode", "Lighter shader set, recommended on phones",
                 prefs.lsfgPerformance(), v -> setBool("lsfgPerf", v));
         ui.toggle(lsfg, "FP16 shaders", "Used when both the GPU and the DLL support them",
@@ -1214,7 +1216,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     // --- LSFG page ----------------------------------------------------------------------------
 
     private void buildLsfg(LinearLayout p) {
-        ui.pageHeader(p, "Lossless Scaling", "Optional: LSFG 3.1 frame generation from your own copy.");
+        ui.pageHeader(p, "Lossless Scaling", "Optional: LSFG 3.1 or LSFG 4 frame generation from your own copy.");
         LinearLayout c = ui.section(p, "Lossless.dll");
         lsfgRow = ui.row(c, R.drawable.ic_error, "Not imported", null, null);
         lsfgProgress = new LinearProgressIndicator(this);
@@ -1563,7 +1565,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private void buildAbout(LinearLayout p) {
         ui.pageHeader(p, "About", getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME);
         LinearLayout c = ui.section(p, null);
-        ui.paragraph(c, "Frame generation for Android games: LSFG 3.1 from your own Lossless.dll, or a built-in "
+        ui.paragraph(c, "Frame generation for Android games: LSFG 3.1 or 4 from your own Lossless.dll, or a built-in "
                 + "motion-compensated interpolator. One Vulkan device, zero-copy capture, vsync-aligned pacing.");
         UiKit.Row src = ui.row(c, R.drawable.ic_open_in_new, "Source code", "github.com/TheTrueOneAbove/Test-frame-gen",
                 v -> openUrl(REPO_URL));

@@ -34,6 +34,7 @@ public final class Prefs {
     public int lsfgFlowPercent() { return clamp(sp.getInt("lsfgFlow", 75), 25, 100); }
     public float lsfgFlowScale() { return lsfgFlowPercent() / 100f; }
     public boolean lsfgPerformance() { return sp.getBoolean("lsfgPerf", true); }
+    public boolean lsfgModel4() { return sp.getBoolean("lsfg4", false); }
     public boolean allowFp16() { return sp.getBoolean("fp16", true); }
     public int builtinQuality() { return clamp(sp.getInt("builtinQuality", 1), 0, 2); }
     public float builtinFlowScale() { return BUILTIN_QUALITY_SCALES[builtinQuality()]; }

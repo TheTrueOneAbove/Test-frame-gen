@@ -109,8 +109,11 @@ namespace lsfgvk::backend {
         /// @param height source height
         /// @param flowScale flow resolution scale (0.25 .. 1.0)
         /// @param generated number of frames generated between two real frames
+        /// @param lsfg4 use the LSFG 4 model when its shaders are available
+        ///        (falls back to LSFG 3.1 otherwise)
         /// @throws backend::error on failure
-        Context& openContext(uint32_t width, uint32_t height, float flowScale, size_t generated);
+        Context& openContext(uint32_t width, uint32_t height, float flowScale, size_t generated,
+            bool lsfg4 = false);
 
         /// Source image the host must fill for the given frame index.
         [[nodiscard]] ImageRef sourceImage(const Context& context, size_t frameIndex) const;
@@ -127,6 +130,10 @@ namespace lsfgvk::backend {
 
         [[nodiscard]] bool usesFp16() const;
         [[nodiscard]] bool isPerformance() const;
+        /// whether the DLL carried usable LSFG 4 shaders
+        [[nodiscard]] bool hasLsfg4() const;
+        /// whether this context runs the LSFG 4 model
+        [[nodiscard]] bool isLsfg4(const Context& context) const;
 
         Instance(const Instance&) = delete;
         Instance& operator=(const Instance&) = delete;

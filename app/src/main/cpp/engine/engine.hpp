@@ -47,6 +47,7 @@ struct Config {
     int32_t multiplier = 2;        ///< output frames per real frame (2..8)
     float lsfgFlowScale = 0.75F;   ///< LSFG flow resolution (0.25 .. 1)
     bool lsfgPerformance = true;   ///< LSFG performance shader set
+    bool lsfgModel4 = false;       ///< LSFG 4 model (Lossless Scaling 3.3+), falls back to 3.1
     bool allowFp16 = true;         ///< LSFG fp16 shaders when supported
     float builtinFlowScale = 0.25F;///< built-in motion grid scale (0.1 .. 0.5)
     bool adaptive = true;          ///< built-in: limit multiplier to display rate
@@ -111,7 +112,7 @@ private:
         uint32_t width = 0, height = 0;
         size_t generated = 0;
         float flowScale = 0;
-        bool perf = false, fp16 = false;
+        bool perf = false, fp16 = false, model4 = false;
     };
     struct BuiltinState {
         std::unique_ptr<FlowInterp> interp;
