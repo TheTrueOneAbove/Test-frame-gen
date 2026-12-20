@@ -129,6 +129,7 @@ namespace {
         std::vector<lsvk::CommandBuffer> cmdbufs;
         lsvk::Fence fence;
         size_t fidx{0};
+        bool submitted{false};
 
         [[nodiscard]] const lsvk::Shader& shader(uint32_t id) const {
             return this->shaders.at(id - LSFG4_FIRST);
@@ -470,7 +471,7 @@ namespace {
 
     void Lsfg4Context::scheduleFrames() {
         // wait for the previous batch (its command buffers are re-recorded below)
-        if (this->fidx && !this->fence.wait(this->vk))
+        if (this->submitted && !this->fence.wait(this->vk, 2'000'000'000ULL)) // see Lsfg31Context::waitLast
             throw ls::error("Timeout waiting for LSFG 4 frame generation");
         this->fence.reset(this->vk);
 
@@ -516,6 +517,7 @@ namespace {
             cmdbuf.submit(this->vk, last ? this->fence.handle() : VK_NULL_HANDLE);
         }
 
+        this->submitted = true;
         this->fidx++;
     }
 

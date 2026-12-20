@@ -1646,7 +1646,9 @@ void Engine::governor() {
 /// down after 2 s over budget; steps back up after 10 s when the heavier setting is predicted to
 /// fit. A step up that is undone within 15 s blocks stepping up for 2 minutes.
 void Engine::lsfgBudget() {
-    if (activeBackend_ != 1 || lsfgSkip_ || intervalNs_ <= 0 || gpuMsEma_ <= 0) {
+    // idle (game near the refresh rate): generated frames aren't shown, so their cost tells us nothing
+    const bool idle = lsfgIdleSince_.time_since_epoch().count() != 0;
+    if (activeBackend_ != 1 || lsfgSkip_ || idle || intervalNs_ <= 0 || gpuMsEma_ <= 0) {
         lsfgOverSince_ = lsfgUnderSince_ = {};
         return;
     }
