@@ -289,7 +289,8 @@ int main(int argc, char** argv) {
         std::printf("[%s] LSFG 4 shaders in DLL: %s\n", perf ? "performance" : "quality", inst->hasLsfg4() ? "yes" : "no");
         for (const bool m4 : {false, true}) {
         if (m4 && !inst->hasLsfg4()) continue;
-        auto& lctx = inst->openContext(W, H, 0.75F, 1, m4);
+        const float flow = std::getenv("FG_FLOW") ? float(std::atof(std::getenv("FG_FLOW"))) : 0.75F;
+        auto& lctx = inst->openContext(W, H, flow, 1, m4);
         const char* name = !m4 ? (perf ? "3.1 performance" : "3.1 quality")
                                : (perf ? "4 performance" : "4 quality");
         if (m4 && !inst->isLsfg4(lctx)) {
@@ -298,7 +299,10 @@ int main(int argc, char** argv) {
         }
         auto tf = std::chrono::steady_clock::now();
         double last = 0, lastBlend = 0, lastRepeat = 0;
-        for (int fidx = 0; fidx < 6; fidx++) {
+        // frame 4 is skipped (engine: game fills the display); frame 7 is the first one the engine
+        // draws after a skip, so it must be as good as before: checks the source parity stays in step
+        constexpr int kSkip = 4;
+        for (int fidx = 0; fidx < 8; fidx++) {
             const auto px = render(float(fidx));
             std::memcpy(host.mapped, px.data(), px.size());
             const VkImage src = inst->sourceImage(lctx, size_t(fidx)).image;
@@ -311,11 +315,16 @@ int main(int argc, char** argv) {
                 memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
             });
+            if (fidx == kSkip) {
+                inst->skipFrame(lctx);
+                std::printf("[%s] frame %d: skipped\n", name, fidx);
+                continue;
+            }
             tf = std::chrono::steady_clock::now();
             inst->scheduleFrames(lctx);
             vkQueueWaitIdle(ctx.queue);
             const double frameMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tf).count();
-            if (fidx >= 1) {
+            if (fidx >= 1 && fidx != kSkip + 1) { // the frame right after a skip reads stale history
                 const auto gen = readback(inst->destImage(lctx, 0).view);
                 const auto gt = render(float(fidx) - 0.5F);
                 const auto prev = render(float(fidx - 1));
