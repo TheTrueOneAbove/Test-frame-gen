@@ -188,7 +188,7 @@ private:
     bool ensureZeroFg(uint32_t width, uint32_t height, std::string& err);
     bool ensureGhost(uint32_t width, uint32_t height, bool pan, std::string& err);
     bool finishLsfg(uint32_t width, uint32_t height, size_t generated, const Config& cfg, std::string& err);
-    void pace(size_t count, const std::function<VkResult(size_t)>& presentAt);
+    void pace(size_t count, const std::function<VkResult(size_t)>& presentAt, size_t realIndex);
     void countPresent(VkResult r);
     void setStatus(const std::string& s);
     void updateHint(int64_t workNs);
@@ -282,6 +282,7 @@ private:
     Stats stats_{};
     std::string status_ = "Idle";
     uint32_t realCount_ = 0, outCount_ = 0;
+    uint32_t behindCount_ = 0; // real frames shown without their generated ones (GPU behind), per log line
     double procAccumMs_ = 0;
     std::chrono::steady_clock::time_point statsStart_{};
 };
