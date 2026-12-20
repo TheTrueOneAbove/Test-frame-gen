@@ -157,7 +157,7 @@ its own releases (tags `vr-v1.0.0`, ...).
     for the monitor, and can ask for the fastest one through Shizuku.
   * Hover highlights for the mouse, and Samsung's keep-alive settings so the
     app survives switching between phone and DeX.
-* **Preset "S25 + cooler · DeX 1080p 120 Hz"**: for a Galaxy S25 with an
+* **Preset "DeX mode"**: for an 8 Elite+ phone with an
   active cooler (e.g. RedMagic Cooler) on a 1080p 120 Hz monitor. The game
   renders at about 720p (67 %), FSR brings it to 1080p, LSFG performance at
   flow 60 % and 2x targets 120 fps from 60. GPU processor, protect game FPS on.
@@ -238,7 +238,7 @@ its own releases (tags `vr-v1.0.0`, ...).
 
 **New in 1.2.0**
 * **Optimized presets:**
-  * Snapdragon 8 Elite (Galaxy S25), Balanced, Max smoothness, Best quality,
+  * 8 Elite+, Balanced, Max smoothness, Best quality,
     and Battery saver.
   * On first launch, the preset for your chip is applied automatically: 8 Elite
     phones get 65 % resolution, LSFG performance mode, flow 50 % and 2x.

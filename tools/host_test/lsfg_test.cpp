@@ -279,7 +279,7 @@ int main(int argc, char** argv) {
         std::unique_ptr<lsfgvk::backend::Instance> inst;
         try {
             inst = std::make_unique<lsfgvk::backend::Instance>(ctx.phys, ctx.device, ctx.queue, ctx.family, f,
-                resources, false, perf, std::nullopt);
+                resources, std::getenv("FG_FP16") != nullptr, perf, std::nullopt);
         } catch (const std::exception& e) {
             std::printf("[%s] INSTANCE FAILED: %s\n", perf ? "performance" : "quality", e.what());
             ok = false;
@@ -328,7 +328,7 @@ int main(int argc, char** argv) {
                             name, fidx, last, lastBlend, lastRepeat, frameMs);
             }
         }
-        std::printf("[%s] pipelines built in %.0f ms\n", perf ? "performance" : "quality", buildMs);
+        std::printf("[%s] pipelines built in %.0f ms (%s)\n", perf ? "performance" : "quality", buildMs, inst->usesFp16() ? "fp16" : "fp32");
         ok &= last > lastBlend + 2.0 && last > lastRepeat + 3.0;
         inst->closeContext(lctx);
         }

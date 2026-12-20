@@ -40,7 +40,7 @@ final class AiTools implements AiClient.Tools {
     }
 
     static final String[] PRESET_IDS = {"snapdragon_8_elite", "balanced", "max_smoothness", "best_quality",
-        "battery_saver", "gpu_heavy_games", "meta_quest", "galaxy_s25_dex_120hz"};
+        "battery_saver", "gpu_heavy_games", "meta_quest", "dex_mode"};
     /** index = NativeEngine.PROCESSOR_* */
     private static final String[] PROCESSORS = {"gpu", "cpu_gpu", "cpu", "lsfg_cpu"};
     private static final String[] GENERATORS = {"auto", "lsfg", "builtin", "zerofg", "ghost", "extrapolate", "pan"};
@@ -111,7 +111,7 @@ final class AiTools implements AiClient.Tools {
                 + "use cpu_gpu - the CPU does the motion search and the GPU only draws frames - or cpu, which "
                 + "uses no GPU at all. Protect game FPS eases off automatically and gives the game GPU priority. "
                 + "The performance readout's 'protecting game (N)' means it is easing off at level N of 4.\n"
-                + "- Presets: gpu_heavy_games (CPU + GPU processor, 70%, 2x), snapdragon_8_elite (Galaxy S25 class: 65% resolution, LSFG performance, flow 50%, "
+                + "- Presets: gpu_heavy_games (CPU + GPU processor, 70%, 2x), snapdragon_8_elite ("8 Elite+" preset: 65% resolution, LSFG performance, flow 50%, "
                 + "2x), balanced (80%, flow 60%, 2x), max_smoothness (75%, flow 50%, 3x), best_quality "
                 + "(100%, LSFG quality, flow 75%, 2x - needs lots of GPU headroom), battery_saver (50%, flow 35%, "
                 + "2x).\n\n"

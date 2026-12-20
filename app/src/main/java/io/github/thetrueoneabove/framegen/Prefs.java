@@ -89,26 +89,26 @@ public final class Prefs {
     }
 
     // --- optimized presets ------------------------------------------------------------
-    public static final int PRESET_ELITE = 0;    // Snapdragon 8 Elite (Galaxy S25)
+    public static final int PRESET_ELITE = 0;    // Snapdragon 8 Elite and newer
     public static final int PRESET_BALANCED = 1;
     public static final int PRESET_SMOOTH = 2;
     public static final int PRESET_QUALITY = 3;
     public static final int PRESET_BATTERY = 4;
     public static final int PRESET_HEAVY = 5;
     public static final int PRESET_QUEST = 6;
-    public static final int PRESET_DEX = 7;      // Galaxy S25 + active cooler + DeX 1080p 120 Hz
+    public static final int PRESET_DEX = 7;      // 8 Elite+ phone + active cooler + DeX 1080p 120 Hz
     public static final String[] PRESET_NAMES = {
-        "Snapdragon 8 Elite", "Balanced", "Max smoothness", "Best quality", "Battery saver",
-        "GPU-heavy games", "Meta Quest 3 / 3S", "S25 + cooler · DeX 1080p 120 Hz"};
+        "8 Elite+", "Balanced", "Max smoothness", "Best quality", "Battery saver",
+        "GPU-heavy games", "Meta Quest 3 / 3S", "DeX mode"};
     public static final String[] PRESET_DETAILS = {
-        "Tuned for Galaxy S25: 65% resolution + FSR, LSFG performance, flow 50%, 2x",
+        "Tuned for Snapdragon 8 Elite and newer: 65% resolution + FSR, LSFG performance, flow 50%, 2x",
         "80% resolution + FSR, LSFG performance, flow 60%, 2x",
         "75% resolution + FSR, flow 50%, 3x (adaptive keeps it within the display rate)",
         "Full resolution, LSFG quality, flow 75%, 2x - needs a lot of GPU headroom",
         "50% resolution + FSR, flow 35%, 2x - coolest and longest battery",
         "For shaders and other GPU-bound games: LSFG + CPU processor, 70% resolution + FSR, 2x",
         "Flat games in a Quest panel: full panel resolution, LSFG performance, flow 50%, 2x",
-        "Galaxy S25 with a RedMagic-style active cooler on a 1080p 120 Hz DeX monitor: the game "
+        "8 Elite+ phone with a RedMagic-style active cooler on a 1080p 120 Hz DeX monitor: the game "
             + "renders at 720p (67%), FSR brings it to 1080p, LSFG performance 2x towards 120 fps"};
 
     /** Presets offered on this device type (the phone chip presets make no sense on Quest). */
@@ -117,7 +117,7 @@ public final class Prefs {
         return preset != PRESET_QUEST;
     }
 
-    /** Snapdragon 8 Elite family (Galaxy S25 series and similar). */
+    /** Snapdragon 8 Elite family (and newer). */
     public static boolean isSnapdragon8Elite() {
         String soc = Build.SOC_MODEL == null ? "" : Build.SOC_MODEL.toUpperCase(java.util.Locale.ROOT);
         String model = Build.MODEL == null ? "" : Build.MODEL.toUpperCase(java.util.Locale.ROOT);
@@ -136,7 +136,7 @@ public final class Prefs {
         boolean perf;
         switch (preset) {
             case PRESET_ELITE: scale = 65; flow = 50; mult = 2; perf = true; quality = 1; break;
-            // the cooler sustains the S25's GPU clocks, so the flow can stay at 60% while the game
+            // the cooler sustains the GPU clocks, so the flow can stay at 60% while the game
             // renders at 720p for a 1080p monitor
             case PRESET_DEX: scale = 67; flow = 60; mult = 2; perf = true; quality = 1; break;
             case PRESET_SMOOTH: scale = 75; flow = 50; mult = 3; perf = true; quality = 1; break;
