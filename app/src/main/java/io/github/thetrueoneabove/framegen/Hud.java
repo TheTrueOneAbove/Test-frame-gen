@@ -71,8 +71,12 @@ final class Hud {
                 : s.length > 7 && s[7] > 0 ? String.format(Locale.US, "GPU %.1f ms", s[7]) : "GPU -";
         String fsr = s.length > 9 && s[9] > 0 ? " FSR" : "";
         String protect = s.length > 8 && s[8] > 0 ? String.format(Locale.US, "  \u00b7  protecting game (%d)", (int) s[8]) : "";
+        // Capture delivers nothing while the screen is still, so x1 there means "no motion", not "broken".
+        String mode = s[0] < 1 ? backend + " waiting for motion (static screen)"
+                : s.length > 10 && s[10] > 0 ? backend + " paused (game fills the display)"
+                : String.format(Locale.US, "%s x%d", backend, (int) s[4]);
         return String.format(Locale.US,
-                "game %.0f fps \u2192 %.0f fps  \u00b7  %s x%d  \u00b7  %s  \u00b7  %dx%d%s%s%n%s",
-                s[0], s[1], backend, (int) s[4], gpu, (int) s[5], (int) s[6], fsr, protect, status);
+                "game %.0f fps \u2192 %.0f fps  \u00b7  %s  \u00b7  %s  \u00b7  %dx%d%s%s%n%s",
+                s[0], s[1], mode, gpu, (int) s[5], (int) s[6], fsr, protect, status);
     }
 }

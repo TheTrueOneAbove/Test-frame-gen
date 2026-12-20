@@ -81,10 +81,10 @@ public final class NativeEngine {
 
     /**
      * realFps, outputFps, processMs, backend (1 LSFG, 2 built-in, 3 CPU + GPU, 4 CPU, 5 ZeroFG, 6 Ghostframe, 7 Extrapolate, 8 Pan),
-     * frames per real frame, w, h, gpuMs, protect level (0 = full settings), 1 = FSR upscaling
+     * frames per real frame, w, h, gpuMs, protect level (0 = full settings), 1 = FSR upscaling, 1 = LSFG paused (game already fills the display)
      */
     public synchronized float[] stats() {
-        float[] out = new float[10];
+        float[] out = new float[11];
         if (handle != 0) nativeGetStats(handle, out);
         return out;
     }

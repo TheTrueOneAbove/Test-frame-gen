@@ -26,6 +26,8 @@ namespace lsfgvk::backend {
 
         /// record and submit generation for the frame in source(fidx)
         virtual void scheduleFrames() = 0;
+        /// advance the frame index without generating
+        virtual void skipFrame() = 0;
         [[nodiscard]] virtual ImageRef source(size_t frameIndex) const = 0;
         [[nodiscard]] virtual ImageRef dest(size_t i) const = 0;
         [[nodiscard]] virtual bool isLsfg4() const { return false; }

@@ -127,11 +127,11 @@ JNI_FN(void, nativeStop)(JNIEnv*, jclass, jlong h) {
 
 JNI_FN(void, nativeGetStats)(JNIEnv* env, jclass, jlong h, jfloatArray out) {
     const fg::Stats s = E(h)->stats();
-    const jfloat v[10] = {s.realFps, s.outputFps, s.processMs, static_cast<jfloat>(s.activeBackend),
+    const jfloat v[11] = {s.realFps, s.outputFps, s.processMs, static_cast<jfloat>(s.activeBackend),
                           static_cast<jfloat>(s.multiplier), static_cast<jfloat>(s.width),
                           static_cast<jfloat>(s.height), s.gpuMs, static_cast<jfloat>(s.protectLevel),
-                          static_cast<jfloat>(s.upscaled)};
-    const jsize n = std::min<jsize>(env->GetArrayLength(out), 10);
+                          static_cast<jfloat>(s.upscaled), static_cast<jfloat>(s.lsfgPaused)};
+    const jsize n = std::min<jsize>(env->GetArrayLength(out), 11);
     env->SetFloatArrayRegion(out, 0, n, v);
 }
 

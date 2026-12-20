@@ -4,6 +4,7 @@ package io.github.thetrueoneabove.framegen;
 import android.content.Context;
 import android.graphics.PixelFormat;
 import android.hardware.input.InputManager;
+import android.os.Build;
 import android.provider.Settings;
 import android.view.Display;
 import android.view.Gravity;
@@ -14,6 +15,8 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.util.function.Consumer;
 
 /**
  * Full-screen, non-touchable overlay that shows the generated frames on top
@@ -33,6 +36,7 @@ final class OverlayHost implements SurfaceHolder.Callback {
     private FrameLayout root;
     private Hud hud;
     private boolean trusted;
+    private Consumer<Integer> recordingCallback;
 
     OverlayHost(Context context, NativeEngine engine, boolean showHud, float refreshRate) {
         this.context = context;
@@ -108,6 +112,7 @@ final class OverlayHost implements SurfaceHolder.Callback {
             return false;
         }
         AppLog.i(TAG, "overlay shown, trusted=" + trusted + " alpha=" + alpha);
+        watchSelfCapture();
         return true;
     }
 
@@ -119,7 +124,28 @@ final class OverlayHost implements SurfaceHolder.Callback {
         if (root != null) root.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
+    /**
+     * Capturing "Entire screen" records our own overlay, so the engine interpolates its own output
+     * and real fps reads as the display refresh. Android 15+ can tell us when that happens.
+     */
+    private void watchSelfCapture() {
+        if (Build.VERSION.SDK_INT < 35) return;
+        recordingCallback = state -> {
+            if (state != WindowManager.SCREEN_RECORDING_STATE_VISIBLE) return;
+            AppLog.w(TAG, "overlay is visible in the screen capture (Entire screen picked); frame generation sees its own output");
+            Toast.makeText(context, "Pick \"A single app\" (your game) when starting, not \"Entire screen\"", Toast.LENGTH_LONG).show();
+        };
+        try {
+            recordingCallback.accept(wm.addScreenRecordingCallback(context.getMainExecutor(), recordingCallback));
+        } catch (RuntimeException e) {
+            AppLog.w(TAG, "screen recording callback unavailable", e);
+            recordingCallback = null;
+        }
+    }
+
     void hide() {
+        if (recordingCallback != null && Build.VERSION.SDK_INT >= 35) wm.removeScreenRecordingCallback(recordingCallback);
+        recordingCallback = null;
         if (hud != null) hud.stop();
         hud = null;
         if (root != null) {

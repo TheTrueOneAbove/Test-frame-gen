@@ -93,6 +93,7 @@ namespace {
                 VkExtent2D extent, float flowScale, bool perf, size_t count);
 
         void scheduleFrames() override;
+        void skipFrame() override { this->fidx++; }
 
         [[nodiscard]] ImageRef source(size_t frameIndex) const override {
             const auto& img = *this->frames.at(frameIndex % 2);

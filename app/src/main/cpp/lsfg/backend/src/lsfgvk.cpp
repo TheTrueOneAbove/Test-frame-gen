@@ -87,6 +87,7 @@ namespace lsfgvk::backend {
             VkExtent2D extent, float flow, bool perf, size_t count);
 
         void scheduleFrames() override;
+        void skipFrame() override { this->fidx++; }
 
         [[nodiscard]] ImageRef source(size_t frameIndex) const override {
             const auto& img = (frameIndex % 2 == 0) ? sourceImages.first : sourceImages.second;
@@ -580,6 +581,10 @@ void Instance::scheduleFrames(Context& context) { // NOLINT (static)
     } catch (const std::exception& e) {
         throw backend::error("Unable to schedule frames", e);
     }
+}
+
+void Instance::skipFrame(Context& context) { // NOLINT (static)
+    context.skipFrame();
 }
 
 void Lsfg31Context::scheduleFrames() {

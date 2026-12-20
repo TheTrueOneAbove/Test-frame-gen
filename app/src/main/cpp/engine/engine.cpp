@@ -373,6 +373,8 @@ void Engine::renderLoop() {
             zerofgError_.clear();
             ghostError_.clear();
             fullResDemoted_ = false;
+            lsfgStep_ = 0;
+            lsfgUpBlockedUntil_ = {};
             presenter_->setPreRotate(cfg.preRotate);
             if (cfg.protectGame != active_.protectGame && !cfg.protectGame)
                 protectLevel_ = 0;
@@ -392,13 +394,15 @@ void Engine::renderLoop() {
             stats_.gpuMs = static_cast<float>(gpuMsEma_);
             stats_.activeBackend = activeBackend_;
             stats_.protectLevel = protectLevel_;
+            stats_.lsfgPaused = activeBackend_ == 1 && lsfgSkip_ ? 1 : 0;
             stats_.width = static_cast<int32_t>(backendW_);
             stats_.height = static_cast<int32_t>(backendH_);
             stats_.upscaled = sessionProcessor_ != Processor::Cpu && presenter_->lastFrameUpscaled() ? 1 : 0;
             if (++statsLogTick_ % 20 == 0) // every ~10 s, so a shared log shows what each generator costs
-                LOGI("perf: backend %d %dx%d real %.1f fps out %.1f fps cpu %.2f ms gpu %.2f ms protect %d behind %u",
+                LOGI("perf: backend %d %dx%d real %.1f fps out %.1f fps cpu %.2f ms gpu %.2f ms protect %d behind %u "
+                     "lsfg step %d paused %d",
                      activeBackend_, stats_.width, stats_.height, stats_.realFps, stats_.outputFps, stats_.processMs,
-                     stats_.gpuMs, protectLevel_, behindCount_);
+                     stats_.gpuMs, protectLevel_, behindCount_, lsfgStep_, stats_.lsfgPaused);
             realCount_ = 0;
             outCount_ = 0;
             if (statsLogTick_ % 20 == 0)
@@ -884,6 +888,7 @@ void Engine::processFrame() {
         return;
     }
     governor();
+    lsfgBudget();
 
     AHardwareBuffer* buffer = nullptr;
     if (AImage_getHardwareBuffer(image, &buffer) != AMEDIA_OK || buffer == nullptr) {
@@ -1138,8 +1143,26 @@ void Engine::processFrame() {
     slot.timed = queryPool_ != VK_NULL_HANDLE && !useLsfg;
 
     if (useLsfg) {
+        // the display can't show a generated frame (game near the refresh rate, or bypass): make none.
+        // Pause after 1 s of that, resume at once.
+        const bool idle = cfg.bypass || displayable(static_cast<int>(lsfg_.destSets.size()) + 1) <= 1;
+        const auto nowIdle = Clock::now();
+        if (!idle) {
+            lsfgIdleSince_ = {};
+            lsfgSkip_ = false;
+        } else if (lsfgIdleSince_.time_since_epoch().count() == 0) {
+            lsfgIdleSince_ = nowIdle;
+        } else if (nowIdle - lsfgIdleSince_ > std::chrono::seconds(1)) {
+            lsfgSkip_ = true;
+        }
         try {
-            lsfg_.instance->scheduleFrames(*lsfg_.context);
+            if (lsfgSkip_) {
+                lsfg_.instance->skipFrame(*lsfg_.context); // keeps the source parity in step
+                lsfgRun_ = 0;
+            } else {
+                lsfg_.instance->scheduleFrames(*lsfg_.context);
+                lsfgRun_++;
+            }
         } catch (const std::exception& e) {
             LOGE("LSFG failed: %s", e.what());
             lsfgFailed_ = true;
@@ -1178,7 +1201,8 @@ void Engine::processFrame() {
     std::vector<Presenter::Draw>& draws = draws_;
     draws.clear();
     const uint32_t w = backendW_, h = backendH_;
-    if (!cfg.bypass && useLsfg && frameIndex_ >= 3) {
+    // the first frame generated after a skip reads stale history (host test: the second is clean)
+    if (!cfg.bypass && useLsfg && frameIndex_ >= 3 && lsfgRun_ >= 2) {
         // LSFG generated frame i sits at t = (i + 1) / n; pick m evenly spaced ones
         const int n = static_cast<int>(lsfg_.destSets.size()) + 1;
         const int m = displayable(n);
@@ -1529,13 +1553,24 @@ void Engine::updateEffective() {
     if (l >= 4) // last resort: show the game's own frames only
         eff.bypass = true;
 
+    // LSFG GPU budget (lsfgBudget): keep the chosen model as long as a smaller flow fits
+    if (lsfgStep_ >= 1)
+        eff.lsfgFlowScale = std::min(eff.lsfgFlowScale, 0.5F);
+    if (lsfgStep_ >= 2)
+        eff.lsfgModel4 = false;
+    if (lsfgStep_ >= 3)
+        eff.lsfgFlowScale = std::min(eff.lsfgFlowScale, 0.35F);
+
     const Config& o = effective_;
     const bool rebuild = eff.backend != o.backend || eff.multiplier != o.multiplier ||
                          eff.lsfgFlowScale != o.lsfgFlowScale || eff.lsfgPerformance != o.lsfgPerformance ||
                          eff.lsfgModel4 != o.lsfgModel4 ||
                          eff.allowFp16 != o.allowFp16 || eff.builtinFlowScale != o.builtinFlowScale;
     if (rebuild && (sessionProcessor_ == Processor::Gpu || sessionProcessor_ == Processor::LsfgCpu)) {
-        destroyBackends();
+        // LSFG staying LSFG: ensureLsfg swaps only the context and keeps the compiled pipelines
+        // (destroying them made every protect step recompile everything mid-game)
+        if (activeBackend_ != 1 || eff.backend != o.backend)
+            destroyBackends();
         lsfgGenTarget_ = 0;
         genCandidate_ = 0;
     }
@@ -1604,6 +1639,71 @@ void Engine::governor() {
         recoverWatchUntil_ = now + std::chrono::seconds(6);
         setProtectLevel(protectLevel_ - 1);
     }
+}
+
+/// Keeps LSFG's GPU time within 40 % of the game's frame interval, so generated frames are ready
+/// before the next real frame (otherwise they are dropped and nothing looks generated). Steps
+/// down after 2 s over budget; steps back up after 10 s when the heavier setting is predicted to
+/// fit. A step up that is undone within 15 s blocks stepping up for 2 minutes.
+void Engine::lsfgBudget() {
+    if (activeBackend_ != 1 || lsfgSkip_ || intervalNs_ <= 0 || gpuMsEma_ <= 0) {
+        lsfgOverSince_ = lsfgUnderSince_ = {};
+        return;
+    }
+    const auto now = Clock::now();
+    if (now - lsfgStepAt_ < std::chrono::seconds(4)) // the rebuilt context's GPU time is still settling
+        return;
+    const double budgetMs = intervalNs_ / 1e6 * 0.4;
+    const Config& c = active_;
+    auto matters = [&](int s) {
+        return s == 1 ? c.lsfgFlowScale > 0.5F : s == 2 ? c.lsfgModel4 : s == 3 && c.lsfgFlowScale > 0.35F;
+    };
+    // GPU time of a step's heavier setting over its lighter one (host test, 1280x720)
+    auto heavier = [](int s) { return s == 1 ? 1.7 : s == 2 ? 2.1 : 1.5; };
+    if (gpuMsEma_ > budgetMs) {
+        lsfgUnderSince_ = {};
+        int next = lsfgStep_ + 1;
+        while (next <= 3 && !matters(next))
+            next++;
+        if (next > 3)
+            return;
+        if (lsfgOverSince_.time_since_epoch().count() == 0)
+            lsfgOverSince_ = now;
+        if (now - lsfgOverSince_ < std::chrono::seconds(2))
+            return;
+        if (lsfgStepWasUp_ && now - lsfgStepAt_ < std::chrono::seconds(15))
+            lsfgUpBlockedUntil_ = now + std::chrono::seconds(120);
+        setLsfgStep(next, budgetMs);
+        return;
+    }
+    lsfgOverSince_ = {};
+    if (lsfgStep_ == 0 || now < lsfgUpBlockedUntil_)
+        return;
+    int prev = lsfgStep_ - 1;
+    while (prev > 0 && !matters(prev))
+        prev--;
+    double predicted = gpuMsEma_;
+    for (int s = prev + 1; s <= lsfgStep_; s++)
+        if (matters(s))
+            predicted *= heavier(s);
+    if (predicted > budgetMs * 0.8) {
+        lsfgUnderSince_ = {};
+        return;
+    }
+    if (lsfgUnderSince_.time_since_epoch().count() == 0)
+        lsfgUnderSince_ = now;
+    if (now - lsfgUnderSince_ >= std::chrono::seconds(10))
+        setLsfgStep(prev, budgetMs);
+}
+
+void Engine::setLsfgStep(int step, double budgetMs) {
+    LOGI("LSFG budget: step %d -> %d (LSFG GPU %.1f ms, budget %.1f ms at %.0f fps)", lsfgStep_, step, gpuMsEma_,
+         budgetMs, 1e9 / intervalNs_);
+    lsfgStepWasUp_ = step < lsfgStep_;
+    lsfgStep_ = step;
+    lsfgStepAt_ = Clock::now();
+    lsfgOverSince_ = lsfgUnderSince_ = {};
+    updateEffective();
 }
 
 } // namespace fg

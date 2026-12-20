@@ -71,6 +71,7 @@ struct Stats {
     int32_t width = 0;
     int32_t height = 0;
     int32_t upscaled = 0;          ///< 1 while frames go through FSR
+    int32_t lsfgPaused = 0;        ///< 1 while LSFG is idle: the display can't show a generated frame
 };
 
 class Engine {
@@ -176,6 +177,8 @@ private:
     void updateEffective();
     void governor();
     void setProtectLevel(int level);
+    void lsfgBudget();
+    void setLsfgStep(int step, double budgetMs);
     void runOnRender(const std::function<void()>& fn);
     void processFrame();
     bool waitUntil(std::chrono::steady_clock::time_point deadline);
@@ -240,6 +243,13 @@ private:
     std::chrono::steady_clock::time_point quietUntil_{};
     std::chrono::steady_clock::time_point recoverWatchUntil_{};
     std::chrono::seconds holdTime_{20};
+    // LSFG GPU budget: 1 = flow <= 50 %, 2 = LSFG 3.1, 3 = flow <= 35 % (kept until settings change)
+    int lsfgStep_ = 0;
+    bool lsfgStepWasUp_ = false;
+    std::chrono::steady_clock::time_point lsfgStepAt_{}, lsfgOverSince_{}, lsfgUnderSince_{}, lsfgUpBlockedUntil_{};
+    bool lsfgSkip_ = false;       ///< the display can't show a generated frame: LSFG not run
+    int lsfgRun_ = 0;             ///< frames generated since the last skip
+    std::chrono::steady_clock::time_point lsfgIdleSince_{};
     bool fullResDemoted_ = false; ///< the governor dropped ZeroFG/Ghost/Extrap this session
     bool lsfgFailed_ = false;     ///< sticky until config changes
     std::string lsfgError_;

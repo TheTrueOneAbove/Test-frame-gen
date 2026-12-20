@@ -68,6 +68,11 @@ public class DexFsrTest {
         assertFalse(Hud.format(s, "ok").contains("FSR"));
         // older stats arrays (no FSR slot) still format
         assertFalse(Hud.format(new float[9], "ok").contains("FSR"));
+        assertTrue(Hud.format(new float[9], "ok").contains("waiting for motion"));
+        float[] p = {120, 120, 1, 1, 1, 1280, 720, 2, 0, 0, 1};
+        assertTrue(Hud.format(p, "ok").contains("LSFG paused"));
+        p[10] = 0;
+        assertTrue(Hud.format(p, "ok").contains("LSFG x1"));
     }
 
     @Test
