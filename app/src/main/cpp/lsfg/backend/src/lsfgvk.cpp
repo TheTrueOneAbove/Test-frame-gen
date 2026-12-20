@@ -362,7 +362,8 @@ namespace {
         destImages.reserve(count);
         for (size_t i = 0; i < count; i++)
             destImages.emplace_back(vk, extent, VK_FORMAT_R8G8B8A8_UNORM,
-                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                VK_IMAGE_USAGE_TRANSFER_DST_BIT);
         return destImages;
     }
     /// create command buffers
@@ -536,7 +537,7 @@ Lsfg31Context::Lsfg31Context(const InstanceImpl& instance,
         barriers.emplace_back(lsvk::Barrier {
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
             .srcAccessMask = 0,
-            .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+            .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
             .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
             .newLayout = VK_IMAGE_LAYOUT_GENERAL,
             .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -552,7 +553,23 @@ Lsfg31Context::Lsfg31Context(const InstanceImpl& instance,
 
     const lsvk::CommandBuffer cmdbuf{ctx.vk};
     cmdbuf.begin(ctx.vk);
-    cmdbuf.insertBarriers(ctx.vk, barriers);
+    ctx.vk.get().df().CmdPipelineBarrier(cmdbuf.handle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr,
+        static_cast<uint32_t>(barriers.size()), barriers.data());
+    // zero everything: temporal feedback would otherwise start from stale memory
+    // (e.g. reused from a previous LSFG 4 context) and never recover
+    const VkClearColorValue zero{};
+    const VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    for (const auto& image : images)
+        ctx.vk.get().df().CmdClearColorImage(cmdbuf.handle(), image,
+            VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+    const VkMemoryBarrier mb{
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
+    };
+    ctx.vk.get().df().CmdPipelineBarrier(cmdbuf.handle(), VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
     cmdbuf.end(ctx.vk);
     cmdbuf.submit(ctx.vk); // wait for completion
 }

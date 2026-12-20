@@ -286,7 +286,17 @@ int main(int argc, char** argv) {
             continue;
         }
         const double buildMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tb).count();
-        auto& lctx = inst->openContext(W, H, 0.75F, 1);
+        std::printf("[%s] LSFG 4 shaders in DLL: %s\n", perf ? "performance" : "quality", inst->hasLsfg4() ? "yes" : "no");
+        for (const bool m4 : {false, true}) {
+        if (m4 && !inst->hasLsfg4()) continue;
+        auto& lctx = inst->openContext(W, H, 0.75F, 1, m4);
+        const char* name = !m4 ? (perf ? "3.1 performance" : "3.1 quality")
+                               : (perf ? "4 performance" : "4 quality");
+        if (m4 && !inst->isLsfg4(lctx)) {
+            std::printf("[%s] LSFG 4 context failed, fell back to 3.1\n", name);
+            ok = false;
+        }
+        auto tf = std::chrono::steady_clock::now();
         double last = 0, lastBlend = 0, lastRepeat = 0;
         for (int fidx = 0; fidx < 6; fidx++) {
             const auto px = render(float(fidx));
@@ -301,8 +311,10 @@ int main(int argc, char** argv) {
                 memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
             });
+            tf = std::chrono::steady_clock::now();
             inst->scheduleFrames(lctx);
             vkQueueWaitIdle(ctx.queue);
+            const double frameMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tf).count();
             if (fidx >= 1) {
                 const auto gen = readback(inst->destImage(lctx, 0).view);
                 const auto gt = render(float(fidx) - 0.5F);
@@ -312,13 +324,14 @@ int main(int argc, char** argv) {
                 last = psnr(gen, gt);
                 lastBlend = psnr(blend, gt);
                 lastRepeat = psnr(prev, gt);
-                std::printf("[%s] frame %d: generated %.2f dB | blend %.2f dB | repeat %.2f dB\n",
-                            perf ? "performance" : "quality", fidx, last, lastBlend, lastRepeat);
+                std::printf("[%s] frame %d: generated %.2f dB | blend %.2f dB | repeat %.2f dB | %.0f ms\n",
+                            name, fidx, last, lastBlend, lastRepeat, frameMs);
             }
         }
         std::printf("[%s] pipelines built in %.0f ms\n", perf ? "performance" : "quality", buildMs);
         ok &= last > lastBlend + 2.0 && last > lastRepeat + 3.0;
         inst->closeContext(lctx);
+        }
     }
 
     vkDestroyDescriptorPool(ctx.device, dpool, nullptr);
