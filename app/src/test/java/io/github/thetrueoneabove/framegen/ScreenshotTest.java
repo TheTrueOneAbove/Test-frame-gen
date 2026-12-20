@@ -166,7 +166,7 @@ public class ScreenshotTest {
         List<AiSession.Item> items = (List<AiSession.Item>) f.get(s);
         items.add(new AiSession.Item(AiSession.Kind.USER, "My game runs at about 40 fps. What should I change?",
                 null, false));
-        items.add(new AiSession.Item(AiSession.Kind.ACTION, "Applied preset: Snapdragon 8 Elite", null, false));
+        items.add(new AiSession.Item(AiSession.Kind.ACTION, "Applied preset: 8 Elite+", null, false));
         items.add(new AiSession.Item(AiSession.Kind.ASSISTANT, "Your Galaxy S25 has plenty of headroom, so I "
                 + "applied the **Snapdragon 8 Elite** preset:\n\n- 65% capture resolution\n- LSFG performance "
                 + "mode with `flow 50%`\n- 2× multiplier, so 40 fps becomes 80 fps\n\nIf it still stutters, "

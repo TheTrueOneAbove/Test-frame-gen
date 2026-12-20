@@ -87,7 +87,7 @@ public class DexFsrTest {
         assertEquals(40, st.getInt("fsr_sharpness_percent"));
 
         if (!BuildConfig.QUEST) {
-            tools.run("apply_preset", new JSONObject().put("preset", "galaxy_s25_dex_120hz"));
+            tools.run("apply_preset", new JSONObject().put("preset", "dex_mode"));
             assertEquals(Prefs.PRESET_DEX, host.prefs.preset());
             assertEquals(67, host.prefs.renderScalePercent());
         }
