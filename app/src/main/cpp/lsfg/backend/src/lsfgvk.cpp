@@ -100,7 +100,9 @@ namespace lsfgvk::backend {
 
         /// wait for the last submitted batch
         void waitLast() const {
-            if (this->fidx && !this->cmdbufFence.wait(this->ctx.vk))
+            // only a submitted batch signals the fence: skipFrame() advances fidx without one.
+            // Bounded so a GPU stall surfaces as an error instead of freezing the render thread.
+            if (this->submitted && !this->cmdbufFence.wait(this->ctx.vk, 2'000'000'000ULL))
                 throw backend::error("Timeout waiting for frame generation");
         }
     private:
@@ -109,6 +111,7 @@ namespace lsfgvk::backend {
         lsvk::Image blackImage;
 
         size_t fidx{0}; // real frame index
+        bool submitted{false}; // the fence has a batch to signal
 
         std::vector<lsvk::CommandBuffer> cmdbufs;
         lsvk::Fence cmdbufFence;
@@ -626,6 +629,7 @@ void Lsfg31Context::scheduleFrames() {
             i == this->destImages.size() - 1 ? this->cmdbufFence.handle() : VK_NULL_HANDLE);
     }
 
+    this->submitted = true;
     this->fidx++;
 }
 

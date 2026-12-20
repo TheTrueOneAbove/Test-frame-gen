@@ -315,7 +315,7 @@ int main(int argc, char** argv) {
                 memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
             });
-            if (fidx == kSkip) {
+            if (fidx == 0 || fidx == kSkip) { // skipping a fresh context first: its fence was never submitted
                 inst->skipFrame(lctx);
                 std::printf("[%s] frame %d: skipped\n", name, fidx);
                 continue;
@@ -324,7 +324,7 @@ int main(int argc, char** argv) {
             inst->scheduleFrames(lctx);
             vkQueueWaitIdle(ctx.queue);
             const double frameMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tf).count();
-            if (fidx >= 1 && fidx != kSkip + 1) { // the frame right after a skip reads stale history
+            if (fidx >= 2 && fidx != kSkip + 1) { // the frame right after a skip reads stale history
                 const auto gen = readback(inst->destImage(lctx, 0).view);
                 const auto gt = render(float(fidx) - 0.5F);
                 const auto prev = render(float(fidx - 1));
