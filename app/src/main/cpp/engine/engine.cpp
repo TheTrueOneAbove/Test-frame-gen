@@ -396,11 +396,13 @@ void Engine::renderLoop() {
             stats_.height = static_cast<int32_t>(backendH_);
             stats_.upscaled = sessionProcessor_ != Processor::Cpu && presenter_->lastFrameUpscaled() ? 1 : 0;
             if (++statsLogTick_ % 20 == 0) // every ~10 s, so a shared log shows what each generator costs
-                LOGI("perf: backend %d %dx%d real %.1f fps out %.1f fps cpu %.2f ms gpu %.2f ms protect %d",
+                LOGI("perf: backend %d %dx%d real %.1f fps out %.1f fps cpu %.2f ms gpu %.2f ms protect %d behind %u",
                      activeBackend_, stats_.width, stats_.height, stats_.realFps, stats_.outputFps, stats_.processMs,
-                     stats_.gpuMs, protectLevel_);
+                     stats_.gpuMs, protectLevel_, behindCount_);
             realCount_ = 0;
             outCount_ = 0;
+            if (statsLogTick_ % 20 == 0)
+                behindCount_ = 0;
             procAccumMs_ = 0;
             statsStart_ = now;
         }
@@ -1231,7 +1233,7 @@ void Engine::processFrame() {
     procAccumMs_ += static_cast<double>(workNs) / 1e6;
     updateHint(workNs);
 
-    pace(draws.size(), [&](size_t i) { return presenter_->present(draws[i]); });
+    pace(draws.size(), [&](size_t i) { return presenter_->present(draws[i]); }, extrap ? 0 : draws.size() - 1);
 }
 
 void Engine::processFrameCpu(AImage* image) {
@@ -1315,13 +1317,25 @@ void Engine::processFrameCpu(AImage* image) {
             else
                 cpu::warp(prevFrame, iw, curFrame, iw, iw, ih, motion_.field(), t, out, stride, *pool_);
         });
-    });
+    }, times.size() - 1);
 }
 
-void Engine::pace(size_t count, const std::function<VkResult(size_t)>& presentAt) {
+void Engine::pace(size_t count, const std::function<VkResult(size_t)>& presentAt, size_t realIndex) {
     const Config& cfg = effective_;
     if (count == 0)
         return;
+    bool behind = false;
+    if (count > 1) {
+        std::lock_guard<std::mutex> lk(mtx_);
+        behind = frameReady_;
+    }
+    if (behind) {
+        // processing already took the whole frame interval (the GPU is behind): the generated
+        // frames are stale and the loop below would show one of them and drop the real frame
+        behindCount_++;
+        countPresent(presentAt(realIndex));
+        return;
+    }
     countPresent(presentAt(0));
     if (count == 1 || fatal_)
         return;
@@ -1489,6 +1503,7 @@ void Engine::updateEffective() {
     Config eff = active_;
     const int l = active_.protectGame ? protectLevel_ : 0;
     if (l >= 1) { // lighter shaders and motion search
+        eff.lsfgModel4 = false; // LSFG 4 costs ~2.5x the GPU time of 3.1
         eff.lsfgPerformance = true;
         eff.lsfgFlowScale = std::min(eff.lsfgFlowScale, 0.5F);
         eff.builtinFlowScale = std::min(eff.builtinFlowScale, 0.15F);
