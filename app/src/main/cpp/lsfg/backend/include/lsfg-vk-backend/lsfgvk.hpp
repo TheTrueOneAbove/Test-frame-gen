@@ -124,6 +124,9 @@ namespace lsfgvk::backend {
         /// Waits on the CPU for the previous batch first.
         /// @throws backend::error on failure
         void scheduleFrames(Context& context);
+        /// Count the frame in sourceImage(next index) as seen without generating from it, so the
+        /// source index parity stays in step. The next generation after a skip reads stale history.
+        void skipFrame(Context& context);
 
         /// Close a frame generation context (waits for the device to go idle).
         void closeContext(const Context& context);
