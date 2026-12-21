@@ -171,13 +171,20 @@ final class Hud {
             return (float) Math.ceil(m / 30f) * 30f;
         }
 
+        private float labelMax = -1;
+        private String maxLabel = "";
+
         @Override
         public void draw(Canvas c) {
             float w = getBounds().width(), h = getBounds().height(), top = 10 * dp;
             float max = fpsScale(game, shown, count);
             c.drawLine(0, h, w, h, grid);
             c.drawLine(0, top, w, top, grid);
-            c.drawText(String.format(Locale.US, "%.0f fps", max), 0, top - 2 * dp, label);
+            if (max != labelMax) { // the scale moves in 30 fps steps, so format only on a change
+                labelMax = max;
+                maxLabel = String.format(Locale.US, "%.0f fps", max);
+            }
+            c.drawText(maxLabel, 0, top - 2 * dp, label);
             String t = "50\u00b0C";
             c.drawText(t, w - label.measureText(t), top - 2 * dp, label);
             plot(c, game, 0xFF6CA8FF, 0, max, w, h, top);

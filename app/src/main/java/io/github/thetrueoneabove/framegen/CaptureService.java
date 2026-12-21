@@ -139,6 +139,7 @@ public final class CaptureService extends Service {
             fail("Could not create the capture surface");
             return START_NOT_STICKY;
         }
+        captureSurface = input;
         try {
             virtualDisplay = projection.createVirtualDisplay("FrameGen", size[0], size[1],
                     scaledDpi(), DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, input, null, handler);
@@ -172,6 +173,8 @@ public final class CaptureService extends Service {
     }
 
     /** The shared app changed size (rotation, resize): match the capture to it. */
+    private Surface captureSurface;
+
     private void resizeCapture(int width, int height) {
         if (virtualDisplay == null || engine == null || width <= 0 || height <= 0) return;
         int[] size = captureSize(width, height);
@@ -183,6 +186,8 @@ public final class CaptureService extends Service {
         }
         virtualDisplay.resize(size[0], size[1], scaledDpi());
         virtualDisplay.setSurface(input);
+        if (captureSurface != null) captureSurface.release(); // the display no longer draws into it
+        captureSurface = input;
         AppLog.i(TAG, "capture resized to " + size[0] + "x" + size[1]);
     }
 
@@ -225,6 +230,8 @@ public final class CaptureService extends Service {
         if (engine != null) engine.stop();
         if (virtualDisplay != null) virtualDisplay.release();
         virtualDisplay = null;
+        if (captureSurface != null) captureSurface.release();
+        captureSurface = null;
         if (projection != null) {
             projection.unregisterCallback(projectionCallback);
             projection.stop();

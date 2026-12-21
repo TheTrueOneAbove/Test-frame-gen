@@ -30,6 +30,8 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Locale;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 /**
  * Device checker: a drawn chip with the SoC name, then CPU and GPU names, live clocks and RAM
@@ -44,7 +46,13 @@ final class DeviceCard extends LinearLayout {
         "/sys/kernel/gpu/gpu_clock",
         "/sys/class/misc/mali0/device/cur_freq",
     };
-    private static String gpuName;
+    private static volatile String gpuName;
+    // sysfs reads and image decoding stay off the UI thread; one thread keeps them in order
+    private static final Executor IO = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "device-card");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final TextView stats;
     private final Chip chip;
@@ -81,18 +89,21 @@ final class DeviceCard extends LinearLayout {
 
     /** The user's own chip picture, kept in app storage; null puts the drawn chip back. */
     void setChipImage(Uri uri) {
-        File f = chipFile(getContext());
-        if (uri == null) {
-            f.delete();
-        } else {
-            try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
-                Files.copy(in, f.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            } catch (Exception e) {
-                AppLog.w("DeviceCard", "Chip image not saved: " + e);
+        Context c = getContext();
+        IO.execute(() -> {
+            File f = chipFile(c);
+            if (uri == null) {
                 f.delete();
+            } else {
+                try (InputStream in = c.getContentResolver().openInputStream(uri)) {
+                    Files.copy(in, f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                } catch (Exception e) {
+                    AppLog.w("DeviceCard", "Chip image not saved: " + e);
+                    f.delete();
+                }
             }
-        }
-        chip.load();
+            chip.load(f);
+        });
     }
 
     private static File chipFile(Context c) {
@@ -113,6 +124,21 @@ final class DeviceCard extends LinearLayout {
     }
 
     private void update() {
+        int proc = processor.get();
+        Context c = getContext();
+        IO.execute(() -> {
+            CharSequence text = readStats(c, proc);
+            post(() -> {
+                stats.setText(text);
+                if (isAttachedToWindow()) {
+                    removeCallbacks(tick);
+                    postDelayed(tick, 1000);
+                }
+            });
+        });
+    }
+
+    private static CharSequence readStats(Context ctx, int proc) {
         StringBuilder b = new StringBuilder();
         int cores = Runtime.getRuntime().availableProcessors();
         b.append("CPU  ").append(socName()).append(" · ").append(cores).append(" cores\n");
@@ -135,22 +161,17 @@ final class DeviceCard extends LinearLayout {
         b.append("GPU clock  ").append(mhz > 0 ? mhz + " MHz" : "locked by Android on this phone").append('\n');
 
         ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
-        ActivityManager am = getContext().getSystemService(ActivityManager.class);
+        ActivityManager am = ctx.getSystemService(ActivityManager.class);
         if (am != null) {
             am.getMemoryInfo(m);
             b.append(String.format(Locale.US, "RAM  %.1f of %.1f GB used\n",
                     (m.totalMem - m.availMem) / 1e9, m.totalMem / 1e9));
         }
 
-        int proc = processor.get();
         boolean ok = Prefs.upscalerSupported(2, proc);
         b.append("SGSR, GSR 2  ").append(ok ? "supported"
                 : !Prefs.vulkan ? "not supported (no Vulkan 1.1)" : "not used by the CPU processor");
-        stats.setText(b);
-        if (isAttachedToWindow()) {
-            removeCallbacks(tick);
-            postDelayed(tick, 1000);
-        }
+        return b;
     }
 
     // Build.SOC_MODEL prefix -> {family, name}; variants like SM8750-AC match by prefix
@@ -272,12 +293,14 @@ final class DeviceCard extends LinearLayout {
             family = known != null ? known[0] : "CPU · GPU";
             name = known != null ? known[1] : m == null || m.isEmpty() || Build.UNKNOWN.equals(m) ? Build.HARDWARE : m;
             setContentDescription("Processor " + socName());
-            load();
+            File f = chipFile(ctx);
+            IO.execute(() -> load(f));
         }
 
-        void load() {
-            File f = chipFile(getContext());
-            image = null;
+        /** Decodes the user's picture; call on {@link #IO}. */
+        @androidx.annotation.WorkerThread
+        void load(File f) {
+            Bitmap image = null;
             if (f.exists()) {
                 try {
                     // decode straight to the view's pixel size: short side = 84dp, so the crop is 1:1
@@ -291,7 +314,11 @@ final class DeviceCard extends LinearLayout {
                     AppLog.w("DeviceCard", "Chip image unreadable: " + e);
                 }
             }
-            invalidate();
+            Bitmap decoded = image;
+            post(() -> {
+                this.image = decoded;
+                invalidate();
+            });
         }
 
         @Override

@@ -106,10 +106,6 @@ public final class NativeEngine {
         return nativeImportDll(dllPath, context.getFilesDir().getAbsolutePath());
     }
 
-    public static boolean hasLsfgShaders(Context context) {
-        return nativeHasShaders(context.getFilesDir().getAbsolutePath());
-    }
-
     private static native long nativeCreate(String filesDir, String cacheDir, boolean lowPriority);
     private static native String nativeLastCreateError();
     private static native void nativeDestroy(long h);
@@ -126,5 +122,4 @@ public final class NativeEngine {
     private static native void nativeGetStats(long h, float[] out);
     private static native String nativeGetStatus(long h);
     private static native String nativeImportDll(String dllPath, String filesDir);
-    private static native boolean nativeHasShaders(String filesDir);
 }
