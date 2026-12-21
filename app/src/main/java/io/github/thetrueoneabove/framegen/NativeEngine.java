@@ -57,7 +57,7 @@ public final class NativeEngine {
         if (handle == 0) return;
         nativeSetConfig(handle, p.backend(), p.multiplier(), p.lsfgFlowScale(), p.lsfgPerformance(),
                 p.allowFp16(), p.builtinFlowScale(), p.adaptive(), p.preRotate(), p.vsyncAlign(),
-                bypass, p.processor(), p.protectGame(), p.fsr(), p.sharpness(), p.lsfgModel4());
+                bypass, p.processor(), p.protectGame(), p.upscaler(), p.aa(), p.sharpness(), p.lsfgModel4());
     }
 
     public synchronized void setDisplayRefresh(float hz) {
@@ -81,7 +81,7 @@ public final class NativeEngine {
 
     /**
      * realFps, outputFps, processMs, backend (1 LSFG, 2 built-in, 3 CPU + GPU, 4 CPU, 5 ZeroFG, 6 Ghostframe, 7 Extrapolate, 8 Pan),
-     * frames per real frame, w, h, gpuMs, protect level (0 = full settings), 1 = FSR upscaling, 1 = LSFG paused (game already fills the display)
+     * frames per real frame, w, h, gpuMs, protect level (0 = full settings), upscaler mode (0 none, 1 FSR 1, 2 SGSR, 3 Lanczos), 1 = LSFG paused (game already fills the display)
      */
     public synchronized float[] stats() {
         float[] out = new float[11];
@@ -118,7 +118,7 @@ public final class NativeEngine {
     private static native void nativeSetConfig(long h, int backend, int multiplier,
             float lsfgFlowScale, boolean lsfgPerformance, boolean allowFp16,
             float builtinFlowScale, boolean adaptive, boolean preRotate, boolean vsyncAlign,
-            boolean bypass, int processor, boolean protectGame, boolean fsr, float sharpness,
+            boolean bypass, int processor, boolean protectGame, int upscaler, int aa, float sharpness,
             boolean lsfgModel4);
     private static native void nativeSetDisplayRefresh(long h, float hz);
     private static native void nativeStart(long h);
