@@ -403,6 +403,12 @@ void Engine::renderLoop() {
                      "lsfg step %d paused %d",
                      activeBackend_, stats_.width, stats_.height, stats_.realFps, stats_.outputFps, stats_.processMs,
                      stats_.gpuMs, protectLevel_, behindCount_, lsfgStep_, stats_.lsfgPaused);
+            if (statsLogTick_ % 20 == 0 && activeBackend_ == 1 && lsfg_.context != nullptr &&
+                lsfg_.instance->isLsfg4(*lsfg_.context)) {
+                const auto t = lsfg_.instance->stageTimes(*lsfg_.context);
+                LOGI("LSFG 4 GPU ms: pyramid %.2f features %.2f ui %.2f flow %.2f merge %.2f generate %.2f",
+                     t[0], t[1], t[2], t[3], t[4], t[5]);
+            }
             realCount_ = 0;
             outCount_ = 0;
             if (statsLogTick_ % 20 == 0)

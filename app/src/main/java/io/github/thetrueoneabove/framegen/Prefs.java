@@ -31,7 +31,7 @@ public final class Prefs {
     public int backend() { return sp.getInt("backend", NativeEngine.BACKEND_AUTO); }
     /** output frames per real frame (2 = double the frame rate) */
     public int multiplier() { return clamp(sp.getInt("multiplier", 2), 2, 6); }
-    public int lsfgFlowPercent() { return clamp(sp.getInt("lsfgFlow", 75), 25, 100); }
+    public int lsfgFlowPercent() { return clamp(sp.getInt("lsfgFlow", 50), 25, 100); }
     public float lsfgFlowScale() { return lsfgFlowPercent() / 100f; }
     public boolean lsfgPerformance() { return sp.getBoolean("lsfgPerf", true); }
     public boolean lsfgModel4() { return sp.getBoolean("lsfg4", false); }

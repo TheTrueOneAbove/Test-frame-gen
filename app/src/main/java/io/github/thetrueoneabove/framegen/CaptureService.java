@@ -150,11 +150,11 @@ public final class CaptureService extends Service {
         overlay = new OverlayHost(this, engine, prefs.showHud(), refresh);
         if (!overlay.show()) {
             overlay = null;
-            fail("Allow \"Display over other apps\" or enable the FrameGen accessibility service");
+            fail("Allow \"Display over other apps\" or enable the Inbetween accessibility service");
             return START_NOT_STICKY;
         }
         if (!overlay.isTrusted()) {
-            Toast.makeText(this, "Tip: enable the FrameGen accessibility service for a fully opaque overlay",
+            Toast.makeText(this, "Tip: enable the Inbetween accessibility service for a fully opaque overlay",
                     Toast.LENGTH_LONG).show();
         }
         engine.start();
@@ -203,7 +203,7 @@ public final class CaptureService extends Service {
         return new Notification.Builder(this, FrameGenApp.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_framegen)
                 .setContentTitle(bypass ? "Frame generation paused" : "Frame generation active")
-                .setContentText("Tap to open FrameGen")
+                .setContentText("Tap to open Inbetween")
                 .setContentIntent(openPi)
                 .setOngoing(true)
                 .setCategory(Notification.CATEGORY_SERVICE)

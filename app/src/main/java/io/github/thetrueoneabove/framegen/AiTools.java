@@ -12,7 +12,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 
-/** The FrameGen actions the assistant may take, and the system prompt that explains them. */
+/** The Inbetween actions the assistant may take, and the system prompt that explains them. */
 final class AiTools implements AiClient.Tools {
     /** What the tools need from the app. All calls happen on the main thread. */
     interface Host {
@@ -35,7 +35,7 @@ final class AiTools implements AiClient.Tools {
 
         float displayRefreshRate();
 
-        /** VR Boost profiles (FrameGen VR); unused on phones. */
+        /** VR Boost profiles (Inbetween VR); unused on phones. */
         VrBoost vrBoost();
     }
 
@@ -65,13 +65,13 @@ final class AiTools implements AiClient.Tools {
         return BuildConfig.QUEST ? questPrompt() + basePrompt() : basePrompt();
     }
 
-    /** What is different in FrameGen VR (Meta Quest 3 / 3S). */
+    /** What is different in Inbetween VR (Meta Quest 3 / 3S). */
     private static String questPrompt() {
-        return "This is FrameGen VR, running on a Meta Quest 3 or 3S headset (Horizon OS) as a 2D panel app.\n"
+        return "This is Inbetween VR, running on a Meta Quest 3 or 3S headset (Horizon OS) as a 2D panel app.\n"
                 + "- Immersive VR games cannot get frame generation: Quest lets no app insert frames into another "
                 + "VR app, Meta's Space Warp only works in games built for it, and interpolation would add "
                 + "latency that causes motion sickness. Say so plainly if asked.\n"
-                + "- For VR games FrameGen VR offers VR Boost: per-game overrides of the headset's render "
+                + "- For VR games Inbetween VR offers VR Boost: per-game overrides of the headset's render "
                 + "settings, applied by restarting the game: refresh rate (72/90/120 Hz), render resolution in % "
                 + "of 1680x1760 per eye (lower = the biggest fix for frame drops), fixed foveated rendering level "
                 + "0-4 (higher = cheaper edges), dynamic foveation (the level becomes a maximum used only under "
@@ -79,17 +79,17 @@ final class AiTools implements AiClient.Tools {
                 + "all VR games until 'Reset headset' or a reboot. Use set_vr_boost to change the selected VR "
                 + "game's profile; the user starts it with 'Boost & launch'. Good starting point for drops: "
                 + "the stop_frame_drops preset, then lower resolution further (e.g. 75-80%).\n"
-                + "- Flat (2D) Android games run on a private virtual display inside FrameGen VR's panel and DO "
+                + "- Flat (2D) Android games run on a private virtual display inside Inbetween VR's panel and DO "
                 + "get frame generation (LSFG or built-in, GPU/CPU processors) exactly like the phone app. Only "
                 + "Shizuku mode exists on Quest. Started over USB from a computer, Shizuku must be started again "
                 + "after every reboot.\n\n";
     }
 
     private static String basePrompt() {
-        return "You are the assistant inside FrameGen, an Android app that adds frame generation to games. "
+        return "You are the assistant inside Inbetween, an Android app that adds frame generation to games. "
                 + "You help the user get smooth, stable frame rates: explain settings, diagnose low FPS, check "
-                + "what still needs setting up, and change FrameGen's settings for them.\n\n"
-                + "How FrameGen works:\n"
+                + "what still needs setting up, and change Inbetween's settings for them.\n\n"
+                + "How Inbetween works:\n"
                 + "- It captures the game's frames and inserts generated frames between them. The multiplier "
                 + "(2x-6x) is output frames per real frame; adaptive pacing never queues more frames than the "
                 + "display can show.\n"
@@ -105,6 +105,11 @@ final class AiTools implements AiClient.Tools {
                 + "game's render resolution). Screen capture uses Android's single-app screen sharing plus an "
                 + "overlay (the accessibility overlay is best; 'display over other apps' is a fallback capped at "
                 + "80% opacity).\n"
+                + "- Cost (GPU unless noted): LSFG high (motion estimation is about half of it), ZeroFG high, Ghost "
+                + "medium, Pan low, Built-in low to medium; cpu/cpu_gpu processors move the motion search to 4 CPU "
+                + "threads. Upscalers are GPU only: fsr1 low, sgsr lowest sharp option, lanczos low-medium, gsr2 "
+                + "medium (best at 50% resolution and in motion, about equal to sgsr at 67%). fxaa/taa low, RCAS low. "
+                + "The log line 'LSFG 4 GPU ms' gives per-stage GPU time.\n"
                 + "- Cost drivers, biggest first: capture resolution, LSFG flow scale, LSFG quality mode "
                 + "(performance mode is much cheaper), multiplier. Low base FPS (below ~30) gives poor results; "
                 + "lowering resolution usually helps more than anything else. Phones throttle when hot.\n"
@@ -136,11 +141,11 @@ final class AiTools implements AiClient.Tools {
         try {
             JSONArray a = new JSONArray();
             a.put(spec("get_status",
-                    "Returns the device, the current FrameGen settings, the selected game, setup state (Shizuku, "
+                    "Returns the device, the current Inbetween settings, the selected game, setup state (Shizuku, "
                             + "overlay permissions), whether LSFG is imported and live/last-session performance stats.",
                     obj()));
             a.put(spec("apply_preset",
-                    "Applies one of FrameGen's optimized presets (resolution, LSFG flow/mode, multiplier, generator).",
+                    "Applies one of Inbetween's optimized presets (resolution, LSFG flow/mode, multiplier, generator).",
                     obj().put("preset", enumProp("Preset to apply.", PRESET_IDS))
                             .put("__required", new JSONArray().put("preset"))));
             JSONObject settings = obj()
@@ -152,9 +157,9 @@ final class AiTools implements AiClient.Tools {
                             + "bilinear (off), fsr1 (AMD), sgsr (Qualcomm GSR 1, cheapest on Adreno), lanczos, "
                             + "gsr2 (temporal GSR 2 fed by our own motion estimate, sharper on slow pans, costs more GPU). "
                             + "FSR 2+/DLSS/XeSS need game motion vectors and depth.", UPSCALER_IDS))
-                    .put("anti_aliasing", enumProp("Anti-aliasing at capture resolution; taa can soften fast motion.", AA_IDS))
+                    .put("anti_aliasing", enumProp("Anti-aliasing at capture resolution, low GPU cost; taa can soften fast motion.", AA_IDS))
                     .put("sharpness_percent", intProp("RCAS sharpening after upscaling in %, 0 = off.", 0, 100))
-                    .put("lsfg_flow_scale_percent", intProp("LSFG optical flow resolution in %.", 25, 100))
+                    .put("lsfg_flow_scale_percent", intProp("LSFG optical flow resolution in %. The biggest LSFG GPU cost; 50 is the phone default.", 25, 100))
                     .put("lsfg_performance_mode", boolProp("LSFG performance shader set (cheaper)."))
                     .put("fp16", boolProp("Allow FP16 shaders."))
                     .put("builtin_quality", enumProp("Built-in generator motion quality.", QUALITIES))
@@ -167,7 +172,7 @@ final class AiTools implements AiClient.Tools {
                     .put("processor", enumProp("Where frame generation runs: gpu (fastest, LSFG or built-in), "
                             + "lsfg_cpu (LSFG on the GPU while the game has headroom; when the game loses frames "
                             + "the CPU takes over the motion search - best for GPU-heavy games with Lossless.dll), "
-                            + "cpu_gpu (CPU motion search + light GPU drawing), cpu (no GPU use at all). LSFG itself "
+                            + "cpu_gpu (CPU motion search on 4 threads + light GPU drawing), cpu (no GPU use at all, highest CPU). LSFG itself "
                             + "only runs on the GPU. Applies on the next launch.", PROCESSORS))
                     .put("protect_game_fps", boolProp("Ease off automatically and give the game GPU priority when "
                             + "frame generation costs the game frames."))
@@ -175,13 +180,13 @@ final class AiTools implements AiClient.Tools {
                             "Liquid glass background colour: \"aurora\" for the multi-colour default, or a hex "
                                     + "colour like \"#EF4444\". Convert colour names to hex yourself."));
             a.put(spec("update_settings",
-                    "Changes individual FrameGen settings. Only include the settings you want to change.", settings));
+                    "Changes individual Inbetween settings. Only include the settings you want to change.", settings));
             a.put(spec("list_apps",
                     "Lists installed launchable apps (label, package, whether Android marks it as a game).",
                     obj().put("query", new JSONObject().put("type", "string")
                                     .put("description", "Optional case-insensitive filter on name or package."))
                             .put("games_only", boolProp("Only apps marked as games."))));
-            a.put(spec("select_app", "Selects the game FrameGen will launch.",
+            a.put(spec("select_app", "Selects the game Inbetween will launch.",
                     obj().put("package", new JSONObject().put("type", "string").put("description", "Package name."))
                             .put("__required", new JSONArray().put("package"))));
             if (BuildConfig.QUEST) {
@@ -203,7 +208,7 @@ final class AiTools implements AiClient.Tools {
                 a.put(spec("set_vr_boost", "Changes the VR Boost profile of the selected VR game (takes effect "
                         + "the next time the user taps Boost & launch). Only include fields to change.", vr));
             }
-            a.put(spec("open_page", "Shows a page of the FrameGen app to the user.",
+            a.put(spec("open_page", "Shows a page of the Inbetween app to the user.",
                     obj().put("page", enumProp("Page to open.", PAGES))
                             .put("__required", new JSONArray().put("page"))));
             return a;

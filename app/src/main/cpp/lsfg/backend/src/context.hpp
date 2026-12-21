@@ -31,6 +31,8 @@ namespace lsfgvk::backend {
         [[nodiscard]] virtual ImageRef source(size_t frameIndex) const = 0;
         [[nodiscard]] virtual ImageRef dest(size_t i) const = 0;
         [[nodiscard]] virtual bool isLsfg4() const { return false; }
+        /// GPU ms per stage of the last finished batch (LSFG 4 only, else zeros)
+        [[nodiscard]] virtual StageTimes stageTimes() const { return {}; }
     };
 
     /// create an LSFG 4 context

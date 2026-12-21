@@ -126,7 +126,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private final List<View> presetRows = new ArrayList<>();
     private final List<Integer> presetIds = new ArrayList<>();
 
-    // VR Boost page (FrameGen VR)
+    // VR Boost page (Inbetween VR)
     private LinearLayout vrBoostColumn;
     private String vrBoostShownFor;
     private VrBoost vrBoost;
@@ -779,11 +779,11 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         procNote[0] = ui.paragraph(proc, processorNote(prefs.processor()));
         procNote[0].setPadding(ui.px(16), 0, ui.px(16), ui.px(12));
         ui.toggle(proc, "Protect game FPS", "If frame generation costs the game frames, ease off automatically "
-                + "and give the game priority on the GPU", prefs.protectGame(), v -> setBool("protectGame", v));
+                + "and give the game priority on the GPU. Cost: none; it only lowers the generator's GPU use", prefs.protectGame(), v -> setBool("protectGame", v));
         if (!BuildConfig.QUEST) {
             ui.toggle(proc, "Max GPU clocks (root)", "Keeps the GPU at full speed while frame generation runs, "
                     + "so frames don't wait for it to ramp up. Uses more battery and heat. Needs root through "
-                    + "Sui or Shizuku started with root", prefs.raw().getBoolean("gpuBoost", false), v -> {
+                    + "Sui or Shizuku started with root. Cost: no extra GPU work, more power and heat", prefs.raw().getBoolean("gpuBoost", false), v -> {
                 prefs.putBool("gpuBoost", v);
                 if (v && !ShizukuHelper.root()) snack("Needs root: install Sui, or start Shizuku with root");
                 if (v && sessionRunning()) snack("Applies on the next launch");
@@ -815,7 +815,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         genNote[0].setPadding(ui.px(16), 0, ui.px(16), ui.px(12));
         // only offered under Ghost, so switching it never changes the generator behind the user's back
         lowLatency[0] = ui.toggle(gen, "Low latency", "Show new frames right away instead of holding one back. "
-                + "Adds no delay, with more artifacts on sudden motion", extrap, v -> {
+                + "Adds no delay, with more artifacts on sudden motion. Cost: the same GPU as Ghost", extrap, v -> {
             if (v == (prefs.backend() == NativeEngine.BACKEND_EXTRAP)) return; // programmatic change
             prefs.putInt("backend", v ? NativeEngine.BACKEND_EXTRAP : NativeEngine.BACKEND_GHOST);
             if (v) panOnly[0].setChecked(false); // one Ghost variant at a time
@@ -824,7 +824,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             refresh();
         });
         panOnly[0] = ui.toggle(gen, "Camera motion only", "Track one motion for the whole picture. The cheapest "
-                + "option and sharp on pans and scrolling; objects moving on their own may stutter", pan, v -> {
+                + "option and sharp on pans and scrolling; objects moving on their own may stutter. "
+                + "Cost: GPU low, CPU very low", pan, v -> {
             if (v == (prefs.backend() == NativeEngine.BACKEND_PAN)) return; // programmatic change
             prefs.putInt("backend", v ? NativeEngine.BACKEND_PAN : NativeEngine.BACKEND_GHOST);
             if (v) lowLatency[0].setChecked(false);
@@ -834,16 +835,17 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         });
         rowOf(lowLatency[0], gen).setVisibility(shownGen == NativeEngine.BACKEND_GHOST ? View.VISIBLE : View.GONE);
         rowOf(panOnly[0], gen).setVisibility(shownGen == NativeEngine.BACKEND_GHOST ? View.VISIBLE : View.GONE);
-        ui.toggle(gen, "Adaptive pacing", "Never queue more frames than the display can show",
+        ui.toggle(gen, "Adaptive pacing", "Never queue more frames than the display can show. Cost: none; it can save GPU work",
                 prefs.adaptive(), v -> setBool("adaptive", v));
-        ui.toggle(gen, "Performance overlay", "Frame rate, generator and GPU time on screen",
+        ui.toggle(gen, "Performance overlay", "Frame rate, generator and GPU time on screen. Cost: GPU tiny (one small overlay draw), CPU tiny",
                 prefs.showHud(), v -> setBool("hud", v));
         ui.toggle(gen, "Performance graph", "Last minute of fps and battery temperature under the overlay. "
-                + "Needs the performance overlay", prefs.showGraph(), v -> setBool("hudGraph", v));
+                + "Needs the performance overlay. Cost: GPU tiny, CPU tiny (one temperature read per second)", prefs.showGraph(), v -> setBool("hudGraph", v));
 
         LinearLayout cap = ui.section(p, "Capture");
         ui.slider(cap, "Resolution", "Lower is cheaper. In Shizuku mode this is also the game's render "
-                + "resolution. Applies on the next launch.", 50, 100, 5, prefs.renderScalePercent(), v -> v + "%",
+                + "resolution. Applies on the next launch. Cost: every GPU and CPU step scales with the pixel count, "
+                + "so 70% is about half the work of 100%.", 50, 100, 5, prefs.renderScalePercent(), v -> v + "%",
                 v -> {
                     prefs.putInt("renderScale", v);
                     customized();
@@ -852,15 +854,25 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
         LinearLayout up = ui.section(p, "Upscaling");
         ui.segmented(up, "Upscaler", Prefs.UPSCALERS, prefs.upscaler(), v -> setInt("upscaler", v));
-        ui.paragraph(up, "For frames captured below your screen resolution. FSR 1: AMD's edge-adaptive "
-                + "upscaler. SGSR: Qualcomm's Game Super Resolution 1, sharp and the cheapest on Adreno. Lanczos: "
-                + "classic sharp filter. GSR 2: Qualcomm's temporal upscaler, fed by our own motion "
-                + "estimate; builds extra detail over several frames on slow scenes but costs more GPU "
-                + "and can ghost on fast motion. Works on GPU and CPU + GPU processors.");
+        ui.paragraph(up, "For frames captured below your screen resolution. Works on GPU and CPU + GPU processors. "
+                + "All upscalers run on the GPU at screen size; CPU cost is none.\n"
+                + "Bilinear: plain stretch. GPU none.\n"
+                + "FSR 1: AMD's edge-adaptive upscaler. GPU low (12 texture reads per pixel).\n"
+                + "SGSR: Qualcomm's Game Super Resolution 1, sharp. GPU lowest of the sharp ones on Adreno "
+                + "(one pass, about 4 reads per pixel).\n"
+                + "Lanczos: classic sharp filter. GPU low to medium (16 reads per pixel).\n"
+                + "GSR 2: Qualcomm's temporal upscaler, fed by our own motion estimate. Best at 50% "
+                + "Resolution and in motion; at 67% it is about equal to SGSR and slightly softer. GPU medium: "
+                + "one copy at capture size, then one pass with about 18 reads per pixel, and two "
+                + "screen-size history images in memory. With generators other than Built-in it also runs a "
+                + "quarter-size motion estimate. Can ghost on fast motion.");
         ui.segmented(up, "Anti-aliasing", Prefs.AA_MODES, prefs.aa(), v -> setInt("aa", v));
-        ui.paragraph(up, "Smooths jagged edges before upscaling. FXAA is cheap. TAA also calms shimmer on "
-                + "slow scenes, but without the game's motion data it can soften fast motion.");
-        ui.slider(up, "Sharpness", "Contrast-adaptive sharpening (RCAS) after upscaling. 0% turns it off.", 0, 100, 5,
+        ui.paragraph(up, "Smooths jagged edges before upscaling, at capture size. FXAA: GPU low (one pass), CPU none. "
+                + "TAA: GPU low (one pass plus one history image), CPU none; calms shimmer on slow scenes, "
+                + "but without the game's motion data it can soften fast motion. GSR 2 already "
+                + "blends frames, so TAA adds little there.");
+        ui.slider(up, "Sharpness", "Contrast-adaptive sharpening (RCAS) after upscaling. 0% turns it off. Cost: GPU low (5 reads per "
+                + "pixel, merged into the final draw), CPU none.", 0, 100, 5,
                 prefs.sharpnessPercent(), v -> v + "%", v -> {
                     prefs.putInt("sharpness", v);
                     customized();
@@ -874,17 +886,19 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 + "uses an estimate of the motion instead, with no depth.");
 
         LinearLayout lsfg = ui.section(p, "LSFG");
-        ui.slider(lsfg, "Flow scale", "Resolution of the motion estimation. Lower is faster.", 25, 100, 5,
+        ui.slider(lsfg, "Flow scale", "Resolution of the motion estimation. Lower is faster. Cost: GPU, the biggest part of LSFG (about half "
+                + "of LSFG 4's GPU time at 50%); the GPU work shrinks with the square of this value. CPU none.", 25, 100, 5,
                 prefs.lsfgFlowPercent(), v -> v + "%", v -> {
                     prefs.putInt("lsfgFlow", v);
                     customized();
                     pushSettings();
                 });
-        ui.toggle(lsfg, "LSFG 4 model", "Newer model from Lossless Scaling 3.3+. Falls back to 3.1 if your DLL or GPU lacks it",
+        ui.toggle(lsfg, "LSFG 4 model", "Newer model from Lossless Scaling 3.3+. Falls back to 3.1 if your DLL or GPU lacks it. Cost: GPU "
+                + "higher than 3.1. The log shows its GPU ms per stage every 10 s",
                 prefs.lsfgModel4(), v -> setBool("lsfg4", v));
-        ui.toggle(lsfg, "Performance mode", "Lighter shader set, recommended on phones",
+        ui.toggle(lsfg, "Performance mode", "Lighter shader set, recommended on phones. Cost: GPU, much lower than quality mode",
                 prefs.lsfgPerformance(), v -> setBool("lsfgPerf", v));
-        ui.toggle(lsfg, "FP16 shaders", "Used when both the GPU and the DLL support them",
+        ui.toggle(lsfg, "FP16 shaders", "Used when both the GPU and the DLL support them. Cost: lowers GPU time and memory use",
                 prefs.allowFp16(), v -> setBool("fp16", v));
 
         LinearLayout builtin = ui.section(p, "Built-in generator");
@@ -894,6 +908,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                     customized();
                     pushSettings();
                 });
+        ui.paragraph(builtin, "Fast: GPU lowest, coarse motion. Balanced: GPU low. Quality: GPU medium, finer "
+                + "motion search. On CPU processors the same steps cost CPU time instead of GPU time.");
 
         LinearLayout shz = ui.section(p, "Shizuku mode");
         ui.segmented(shz, "Orientation", new String[] {"Landscape", "Portrait", "Current"},
@@ -938,7 +954,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         LinearLayout logRow = ui.buttonRow(logs);
         ui.addButton(logRow, ui.button("View", true, v -> showLogs()));
         ui.addButton(logRow, ui.button("Copy", false, v -> {
-            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("FrameGen log", AppLog.read()));
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Inbetween log", AppLog.read()));
             snack("Log copied");
         }));
         ui.addButton(logRow, ui.button("Share", false, v -> startActivity(Intent.createChooser(
@@ -1126,17 +1142,25 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private static String generatorNote(int backend) {
         switch (backend) {
             case NativeEngine.BACKEND_LSFG:
-                return "Lossless Scaling's generator, from your own Lossless.dll.";
+                return "Lossless Scaling's generator, from your own Lossless.dll.\n"
+                        + "Cost: GPU high, the most of any generator. About half of it is the motion "
+                        + "estimation, so Flow scale and Performance mode are the big savings. CPU very low.";
             case NativeEngine.BACKEND_BUILTIN:
-                return "Works on every device, with no files to import.";
+                return "Works on every device, with no files to import.\n"
+                        + "Cost: GPU low to medium (set by Motion quality). CPU very low on the GPU processor; "
+                        + "on CPU processors the motion search moves to the CPU.";
             case NativeEngine.BACKEND_ZEROFG:
-                return "Needs a Vulkan 1.3 GPU and generates up to 4x. Without one, the built-in generator is used.";
+                return "Needs a Vulkan 1.3 GPU and generates up to 4x. Without one, the built-in generator is used.\n"
+                        + "Cost: GPU high (dense motion for every pixel). CPU very low.";
             case NativeEngine.BACKEND_GHOST:
                 return "Tracks how each part of the picture moves and draws the frames in between. "
                         + "Runs on any GPU and generates up to 4x. If the game slows down, try Camera motion only "
-                        + "or a lower Render scale.";
+                        + "or a lower Resolution.\n"
+                        + "Cost: GPU medium (block matching on a small pyramid). Camera motion only: GPU low, "
+                        + "the cheapest generator. Low latency: same as Ghost. CPU very low.";
             default:
-                return "Uses LSFG when Lossless.dll is imported, otherwise the built-in generator.";
+                return "Uses LSFG when Lossless.dll is imported, otherwise the built-in generator.\n"
+                        + "Cost: the same as the generator it picks.";
         }
     }
 
@@ -1150,18 +1174,26 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         switch (processor) {
             case NativeEngine.PROCESSOR_HYBRID:
                 return "The CPU finds the motion; the GPU only draws each frame. Best for GPU-heavy games "
-                        + "such as Minecraft with shaders. Uses the built-in generator.";
+                        + "such as Minecraft with shaders. Uses the built-in generator.\n"
+                        + "Cost: CPU medium to high (motion search on 4 threads: 3 workers + the render thread). "
+                        + "GPU low (one warp and draw per generated frame).";
             case NativeEngine.PROCESSOR_CPU:
-                return "Everything runs on the CPU cores, so FrameGen uses no GPU time at all. Uses the "
-                        + "built-in generator; lower the resolution if the CPU can't keep up.";
+                return "Everything runs on the CPU cores, so Inbetween uses no GPU time at all. Uses the "
+                        + "built-in generator; lower the resolution if the CPU can't keep up.\n"
+                        + "Cost: CPU high (motion search and drawing on 4 threads, plus a copy of every frame). "
+                        + "GPU none. Expect more heat on the CPU cores.";
             case NativeEngine.PROCESSOR_LSFG_CPU:
                 return "LSFG quality while the game has GPU to spare. When the game starts losing frames "
                         + "(Protect game FPS), the CPU takes over finding the motion and the GPU only draws "
                         + "the frames, then LSFG comes back once the game recovers. LSFG itself only runs on "
-                        + "the GPU; without Lossless.dll this works like CPU + GPU.";
+                        + "the GPU; without Lossless.dll this works like CPU + GPU.\n"
+                        + "Cost: GPU high while LSFG runs, CPU very low. After handover: CPU medium to high "
+                        + "(4 threads), GPU low.";
             default:
                 return "Fastest generation and the only option for LSFG. Can slow down games that "
-                        + "already use the whole GPU.";
+                        + "already use the whole GPU.\n"
+                        + "Cost: GPU medium to high (motion search and drawing, depends on the generator). "
+                        + "CPU very low (only records and submits GPU work).";
         }
     }
 
@@ -1256,14 +1288,14 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         });
         ui.addButton(row, lsfgRemove);
         ui.footnote(p, "Find it in your Lossless Scaling install, e.g. Steam/steamapps/common/Lossless Scaling/"
-                + "Lossless.dll. FrameGen reads only the frame generation shaders (converting older Direct3D "
+                + "Lossless.dll. Inbetween reads only the frame generation shaders (converting older Direct3D "
                 + "versions to Vulkan once), keeps them in private storage and deletes its copy of the DLL.");
 
         LinearLayout info = ui.section(p, "Good to know");
         ui.row(info, R.drawable.ic_check_circle, "Stays on your phone",
                 "The shaders are never uploaded or shared.", null);
         ui.row(info, R.drawable.ic_nav_lsfg, "Automatic fallback",
-                "If your GPU can't run LSFG, FrameGen tells you why and uses the built-in generator.", null);
+                "If your GPU can't run LSFG, Inbetween tells you why and uses the built-in generator.", null);
         ui.row(info, R.drawable.ic_nav_tune, "Keep it fast",
                 "Performance mode and a lower flow scale are much cheaper.", null);
     }
@@ -1272,19 +1304,19 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     private void buildSetup(LinearLayout p) {
         if (BuildConfig.QUEST) {
-            ui.pageHeader(p, "Setup", "FrameGen VR needs Shizuku for VR Boost and for frame generation.");
+            ui.pageHeader(p, "Setup", "Inbetween VR needs Shizuku for VR Boost and for frame generation.");
             LinearLayout shz = ui.section(p, "Shizuku");
             shizukuRow = ui.row(shz, R.drawable.ic_error, "Shizuku", null, null);
             LinearLayout how = ui.section(p, "How to start Shizuku on Quest");
             ui.row(how, 0, "1. Developer mode", "In the Meta Horizon app on your phone, open your headset's "
                     + "settings and turn on Developer mode, then restart the headset.", null);
             ui.row(how, 0, "2. Install Shizuku", "Sideload the Shizuku app (shizuku.rikka.app) onto the headset, "
-                    + "like FrameGen VR.", null);
+                    + "like Inbetween VR.", null);
             ui.row(how, 0, "3. Start it", "Connect the headset to a computer with a USB cable, allow USB "
                     + "debugging in the headset, and run the command Shizuku shows under \u201cStart via "
                     + "connected computer\u201d. Repeat this after every reboot.", null);
-            ui.row(how, 0, "4. Allow FrameGen VR", "Come back here and tap Grant.", null);
-            ui.footnote(p, "Shizuku runs FrameGen VR's helper with the same rights as a USB debugging connection: "
+            ui.row(how, 0, "4. Allow Inbetween VR", "Come back here and tap Grant.", null);
+            ui.footnote(p, "Shizuku runs Inbetween VR's helper with the same rights as a USB debugging connection: "
                     + "it creates the private display for flat games and sets the VR Boost values.");
             updateSetup();
             return;
@@ -1295,7 +1327,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         overlayRow = ui.row(cap, R.drawable.ic_error, "Display over other apps", null, null);
         notifRow = ui.row(cap, R.drawable.ic_error, "Notifications", null, null);
         ui.footnote(p, "The accessibility overlay covers the game at full opacity while touches still reach it; "
-                + "FrameGen reads nothing through it. Without it the fallback overlay is limited to 80% opacity.");
+                + "Inbetween reads nothing through it. Without it the fallback overlay is limited to 80% opacity.");
         LinearLayout shz = ui.section(p, "Shizuku mode");
         shizukuRow = ui.row(shz, R.drawable.ic_error, "Shizuku", null, null);
         ui.footnote(p, "Shizuku mode runs the game on a private virtual display: no capture dialog, no overlay, "
@@ -1364,7 +1396,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         refresh();
     }
 
-    // --- VR Boost (FrameGen VR) -------------------------------------------------------------
+    // --- VR Boost (Inbetween VR) -------------------------------------------------------------
 
     @Override
     public VrBoost vrBoost() {
@@ -1480,7 +1512,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         java.util.List<android.view.Display> ext = DexSupport.externalDisplays(this);
         if (ext.isEmpty()) {
             ui.paragraph(mon, "Connect a monitor with Samsung DeX to see its refresh rates here. On DeX, "
-                    + "FrameGen opens the game in a resizable window, renders it for the monitor's "
+                    + "Inbetween opens the game in a resizable window, renders it for the monitor's "
                     + "resolution and takes mouse and keyboard input (Shizuku mode).");
             return;
         }
@@ -1601,8 +1633,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         ui.row(cr, 0, "Material Symbols", "Google · icons (Apache 2.0)", null);
 
         LinearLayout pr = ui.section(p, "Privacy");
-        ui.paragraph(pr, "FrameGen has no accounts, ads or analytics. Only the assistant uses the internet, and "
-                + "only when you send it a message: the chat, your FrameGen settings and your device model go "
+        ui.paragraph(pr, "Inbetween has no accounts, ads or analytics. Only the assistant uses the internet, and "
+                + "only when you send it a message: the chat, your Inbetween settings and your device model go "
                 + "to the AI provider you configured, with your own API key.");
     }
 

@@ -141,7 +141,7 @@ final class AiSession {
         changed();
     }
 
-    /** Runs FrameGen tools on the main thread, against whichever activity is showing. */
+    /** Runs Inbetween tools on the main thread, against whichever activity is showing. */
     private AiClient.Tools proxy() {
         return new AiClient.Tools() {
             @Override
@@ -153,7 +153,7 @@ final class AiSession {
             public AiClient.ToolOutcome run(String name, JSONObject input) {
                 AiTools t = tools;
                 if (t == null) {
-                    return new AiClient.ToolOutcome("\"FrameGen is not in the foreground\"", null, true);
+                    return new AiClient.ToolOutcome("\"Inbetween is not in the foreground\"", null, true);
                 }
                 FutureTask<AiClient.ToolOutcome> task = new FutureTask<>(() -> t.run(name, input));
                 main.post(task);

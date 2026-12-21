@@ -311,6 +311,10 @@ bool Instance::isLsfg4(const Context& context) const { // NOLINT (static)
     return context.isLsfg4();
 }
 
+StageTimes Instance::stageTimes(const Context& context) const { // NOLINT (static)
+    return context.stageTimes();
+}
+
 bool Instance::hasLsfg4() const {
     return !this->m_impl->getShaderRegistry().lsfg4.empty();
 }

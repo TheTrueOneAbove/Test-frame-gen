@@ -66,6 +66,11 @@ namespace lsvk {
         PFN_vkGetPipelineCacheData GetPipelineCacheData;
         PFN_vkCreateComputePipelines CreateComputePipelines;
         PFN_vkDestroyPipeline DestroyPipeline;
+        PFN_vkCreateQueryPool CreateQueryPool;
+        PFN_vkDestroyQueryPool DestroyQueryPool;
+        PFN_vkCmdResetQueryPool CmdResetQueryPool;
+        PFN_vkCmdWriteTimestamp CmdWriteTimestamp;
+        PFN_vkGetQueryPoolResults GetQueryPoolResults;
     };
 
     /// borrowed vulkan device
