@@ -4,7 +4,10 @@ package io.github.thetrueoneabove.framegen;
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ImageDecoder;
+import android.graphics.Path;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.opengl.EGL14;
@@ -13,6 +16,7 @@ import android.opengl.EGLContext;
 import android.opengl.EGLDisplay;
 import android.opengl.EGLSurface;
 import android.opengl.GLES20;
+import android.net.Uri;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
@@ -22,6 +26,9 @@ import android.widget.TextView;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 
 /**
@@ -40,6 +47,7 @@ final class DeviceCard extends LinearLayout {
     private static String gpuName;
 
     private final TextView stats;
+    private final Chip chip;
     private final IntSupplier processor;
     private final Runnable tick = this::update;
 
@@ -53,7 +61,8 @@ final class DeviceCard extends LinearLayout {
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(ui.px(16), ui.px(14), ui.px(16), ui.px(14));
-        addView(new Chip(ctx, ui), new LayoutParams(ui.px(84), ui.px(84)));
+        chip = new Chip(ctx, ui);
+        addView(chip, new LayoutParams(ui.px(84), ui.px(84)));
         stats = ui.text("", R.style.FgCaption);
         stats.setPadding(ui.px(14), 0, 0, 0);
         stats.setLineSpacing(0, 1.15f);
@@ -68,6 +77,26 @@ final class DeviceCard extends LinearLayout {
             }, "gpu-name").start();
         }
         update();
+    }
+
+    /** The user's own chip picture, kept in app storage; null puts the drawn chip back. */
+    void setChipImage(Uri uri) {
+        File f = chipFile(getContext());
+        if (uri == null) {
+            f.delete();
+        } else {
+            try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+                Files.copy(in, f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } catch (Exception e) {
+                AppLog.w("DeviceCard", "Chip image not saved: " + e);
+                f.delete();
+            }
+        }
+        chip.load();
+    }
+
+    private static File chipFile(Context c) {
+        return new File(c.getFilesDir(), "chip_image");
     }
 
     @Override
@@ -216,6 +245,8 @@ final class DeviceCard extends LinearLayout {
         private final float dp;
         private final String name;
         private final String family;
+        private final Path clip = new Path();
+        private Bitmap image;
 
         Chip(Context ctx, UiKit ui) {
             super(ctx);
@@ -240,11 +271,43 @@ final class DeviceCard extends LinearLayout {
             family = known != null ? known[0] : "CPU · GPU";
             name = known != null ? known[1] : m == null || m.isEmpty() || Build.UNKNOWN.equals(m) ? Build.HARDWARE : m;
             setContentDescription("Processor " + socName());
+            load();
+        }
+
+        void load() {
+            File f = chipFile(getContext());
+            image = null;
+            if (f.exists()) {
+                try {
+                    int max = (int) (84 * dp);
+                    image = ImageDecoder.decodeBitmap(ImageDecoder.createSource(f), (d, info, src) -> {
+                        int big = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                        if (big > max) d.setTargetSampleSize(Math.max(1, big / max));
+                    });
+                } catch (Exception e) {
+                    AppLog.w("DeviceCard", "Chip image unreadable: " + e);
+                }
+            }
+            invalidate();
         }
 
         @Override
         protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h);
+            if (image != null) {
+                // centre-crop the user's picture into a rounded square
+                r.set((w - s) / 2, (h - s) / 2, (w + s) / 2, (h + s) / 2);
+                clip.reset();
+                clip.addRoundRect(r, 10 * dp, 10 * dp, Path.Direction.CW);
+                c.save();
+                c.clipPath(clip);
+                float k = Math.max(s / image.getWidth(), s / image.getHeight());
+                c.translate(w / 2, h / 2);
+                c.scale(k, k);
+                c.drawBitmap(image, -image.getWidth() / 2f, -image.getHeight() / 2f, null);
+                c.restore();
+                return;
+            }
             float pinLen = 7 * dp, inset = pinLen + dp;
             float left = (w - s) / 2 + inset, top = (h - s) / 2 + inset;
             float size = s - 2 * inset;
