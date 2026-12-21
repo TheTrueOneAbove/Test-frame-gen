@@ -140,6 +140,11 @@ int Presenter::prepareUpscale(const Draw& draw, const float rect[4], bool& chain
     // upscale only when the frame is smaller than its area on screen; at 1:1
     // the plain blit is exact
     const int mode = (outW <= draw.contentW && outH <= draw.contentH) ? 0 : mode_;
+    if (mode * 4 + aa_ != loggedUp_) {
+        loggedUp_ = mode * 4 + aa_;
+        LOGI("upscale: mode %d (chosen %d) aa %d, %ux%u -> %ux%u", mode, mode_, aa_, draw.contentW,
+             draw.contentH, outW, outH);
+    }
     if (mode == 0 && aa_ == 0)
         return 0;
     const uint32_t upW = mode ? outW : 0;

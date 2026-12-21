@@ -73,6 +73,7 @@ private:
     int aa_ = 0;
     float sharpness_ = 0.8F;
     bool fsrWarned_ = false;
+    int loggedUp_ = -1; ///< upscale state last written to the log (mode * 4 + aa)
     int lastUpscaled_ = 0;
     VkCommandPool cmdPool_ = VK_NULL_HANDLE;
     std::array<VkCommandBuffer, kFrames> cmds_{};
