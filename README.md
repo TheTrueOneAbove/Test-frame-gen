@@ -283,19 +283,15 @@ its own releases (tags `vr-v1.0.0`, ...).
 >   unit-tested. DeX itself and the 120 Hz request need a Galaxy phone and a
 >   monitor, so they have not been tried on hardware.
 
-| Liquid glass (landscape) | Assistant (portrait) | AMOLED |
-|---|---|---|
-![Portrait: library with the floating glass dock, and the dock expanded](docs/screenshots/portrait-dock.png)
+| Library | Dock expanded | Tuning presets | This device |
+|---|---|---|---|
+| ![Library](docs/screenshots/library.png) | ![Dock expanded: mode, frame multiplier, cadence](docs/screenshots/dock.png) | ![Tuning presets](docs/screenshots/tuning.png) | ![Device card and processor choice](docs/screenshots/device.png) |
 
-| ![Library, landscape](docs/screenshots/library-landscape.png) | ![Assistant, portrait](docs/screenshots/assistant-portrait.png) | ![Tuning, AMOLED](docs/screenshots/tuning-amoled.png) |
+| Lossless Scaling | Setup | About | Assistant |
+|---|---|---|---|
+| ![Lossless Scaling page](docs/screenshots/lsfg.png) | ![Setup](docs/screenshots/setup.png) | ![About](docs/screenshots/about.png) | ![Assistant](docs/screenshots/assistant.png) |
 
-![Assistant over the library, landscape: the glass sheet refracts the page behind it](docs/screenshots/assistant-landscape.png)
-
-![Custom background colour: library and the colour picker](docs/screenshots/custom-background.png)
-
-<img src="docs/screenshots/processor.png" width="360" alt="Tuning: processor choice and Protect game FPS">
-
-<sub>UI previews rendered with Android's hardware renderer (Robolectric) using sample apps and a sample conversation.</sub>
+<sub>Captured on an Android 14 emulator (x86_64, software GPU), so the device card shows the emulator's chip and the liquid glass renders without hardware blur.</sub>
 
 ## FrameGen VR (Meta Quest 3 / 3S)
 
