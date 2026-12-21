@@ -119,33 +119,41 @@ void Presenter::setPreRotate(bool on) {
     }
 }
 
-void Presenter::setUpscale(bool fsr, float sharpness) {
-    fsr_ = fsr;
+void Presenter::setUpscale(int mode, int aa, float sharpness) {
+    if (aa != aa_)
+        upscaler_.resetHistory();
+    mode_ = std::clamp(mode, 0, 3);
+    aa_ = std::clamp(aa, 0, 2);
     sharpness_ = std::clamp(sharpness, 0.0F, 1.0F);
 }
 
-bool Presenter::prepareUpscale(const Draw& draw, const float rect[4]) {
-    if (!fsr_ || !upscaler_.ready())
-        return false;
+int Presenter::prepareUpscale(const Draw& draw, const float rect[4], bool& chain) {
+    chain = false;
+    if ((mode_ == 0 && aa_ == 0) || !upscaler_.ready())
+        return 0;
     float lw = static_cast<float>(extent_.width);
     float lh = static_cast<float>(extent_.height);
     if (transform_ == 1 || transform_ == 3)
         std::swap(lw, lh);
     const auto outW = static_cast<uint32_t>(std::max(1L, std::lround(rect[2] * lw)));
     const auto outH = static_cast<uint32_t>(std::max(1L, std::lround(rect[3] * lh)));
-    // FSR only when the frame is smaller than its area on screen; at 1:1 the
-    // plain blit is exact
-    if (outW <= draw.contentW && outH <= draw.contentH)
-        return false;
-    if (upscaler_.needsRealloc(draw.contentW, draw.contentH, outW, outH, draw.warp))
+    // upscale only when the frame is smaller than its area on screen; at 1:1
+    // the plain blit is exact
+    const int mode = (outW <= draw.contentW && outH <= draw.contentH) ? 0 : mode_;
+    if (mode == 0 && aa_ == 0)
+        return 0;
+    const uint32_t upW = mode ? outW : 0;
+    const uint32_t upH = mode ? outH : 0;
+    if (upscaler_.needsRealloc(draw.contentW, draw.contentH, upW, upH, draw.warp, aa_))
         vkQueueWaitIdle(ctx_.queue); // the intermediates are shared by frames in flight
     std::string err;
-    if (!upscaler_.prepare(draw.contentW, draw.contentH, outW, outH, draw.warp, err)) {
-        if (!fsrWarned_) LOGW("FSR off: %s", err.c_str());
+    if (!upscaler_.prepare(draw.contentW, draw.contentH, upW, upH, draw.warp, aa_, err)) {
+        if (!fsrWarned_) LOGW("upscale/AA off: %s", err.c_str());
         fsrWarned_ = true;
-        return false;
+        return 0;
     }
-    return true;
+    chain = true;
+    return mode;
 }
 
 void Presenter::destroySwapchain(bool keepHandle) {
@@ -348,7 +356,8 @@ VkResult Presenter::present(const Draw& draw) {
     pc.flowSize[0] = draw.flowW;
     pc.flowSize[1] = draw.flowH;
     defaultWarpParams(pc.params);
-    const bool fsr = prepareUpscale(draw, pc.rect);
+    bool chain = false;
+    const int upMode = prepareUpscale(draw, pc.rect, chain);
 
     const uint32_t slot = frame_ % kFrames;
     VkResult r = vkWaitForFences(ctx_.device, 1, &fences_[slot], VK_TRUE, 2000000000ULL);
@@ -375,8 +384,9 @@ VkResult Presenter::present(const Draw& draw) {
     memoryBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                   VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
-    if (fsr)
-        upscaler_.recordPre(cmd, draw.set, draw.warp, pc);
+    VkDescriptorSet chainSet = VK_NULL_HANDLE;
+    if (chain)
+        chainSet = upscaler_.recordPre(cmd, draw.set, draw.warp, pc, upMode, aa_);
     const VkClearValue clear{};
     const VkRenderPassBeginInfo rbi{
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
@@ -393,20 +403,23 @@ VkResult Presenter::present(const Draw& draw) {
     vkCmdSetViewport(cmd, 0, 1, &vp);
     vkCmdSetScissor(cmd, 0, 1, &sc);
 
-    if (fsr) {
+    if (upMode != 0) {
         PresentPush rp = pc;
         rp.params[0] = sharpness_;
         upscaler_.recordFinal(cmd, rp);
     } else {
-        const VkPipeline pipe = draw.warp ? gfx_.warp : gfx_.blit;
-        const VkPipelineLayout layout = draw.warp ? gfx_.warpLayout : gfx_.blitLayout;
+        // the chain already warped (or the frame needs no warp): plain blit
+        const bool warp = draw.warp && !chain;
+        const VkPipeline pipe = warp ? gfx_.warp : gfx_.blit;
+        const VkPipelineLayout layout = warp ? gfx_.warpLayout : gfx_.blitLayout;
+        const VkDescriptorSet set = chain ? chainSet : draw.set;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &draw.set, 0,
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0,
                                 nullptr);
         vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
         vkCmdDraw(cmd, 3, 1, 0, 0);
     }
-    lastUpscaled_ = fsr;
+    lastUpscaled_ = upMode;
     vkCmdEndRenderPass(cmd);
     vkEndCommandBuffer(cmd);
 

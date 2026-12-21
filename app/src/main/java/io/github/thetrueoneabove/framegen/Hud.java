@@ -69,7 +69,8 @@ final class Hud {
         }
         String gpu = (int) s[3] == 4 ? "GPU 0 ms"
                 : s.length > 7 && s[7] > 0 ? String.format(Locale.US, "GPU %.1f ms", s[7]) : "GPU -";
-        String fsr = s.length > 9 && s[9] > 0 ? " FSR" : "";
+        int up = s.length > 9 ? (int) s[9] : 0;
+        String fsr = up > 0 && up < Prefs.UPSCALERS.length ? " " + Prefs.UPSCALERS[up] : "";
         String protect = s.length > 8 && s[8] > 0 ? String.format(Locale.US, "  \u00b7  protecting game (%d)", (int) s[8]) : "";
         // Capture delivers nothing while the screen is still, so x1 there means "no motion", not "broken".
         String mode = s[0] < 1 ? backend + " waiting for motion (static screen)"

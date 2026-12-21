@@ -849,19 +849,23 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 });
 
         LinearLayout up = ui.section(p, "Upscaling");
-        ui.toggle(up, "AMD FSR 1", "Upscales frames captured below your screen resolution (EASU) and "
-                + "sharpens them (RCAS). Works on GPU and CPU + GPU processors.", prefs.fsr(),
-                v -> setBool("fsr", v));
-        ui.slider(up, "Sharpness", "FSR's contrast-adaptive sharpening. 0% turns it off.", 0, 100, 5,
+        ui.segmented(up, "Upscaler", Prefs.UPSCALERS, prefs.upscaler(), v -> setInt("upscaler", v));
+        ui.paragraph(up, "For frames captured below your screen resolution. FSR 1: AMD's edge-adaptive "
+                + "upscaler. SGSR: Qualcomm's Snapdragon upscaler, the cheapest on Adreno. Lanczos: "
+                + "classic sharp filter. Works on GPU and CPU + GPU processors.");
+        ui.segmented(up, "Anti-aliasing", Prefs.AA_MODES, prefs.aa(), v -> setInt("aa", v));
+        ui.paragraph(up, "Smooths jagged edges before upscaling. FXAA is cheap. TAA also calms shimmer on "
+                + "slow scenes, but without the game's motion data it can soften fast motion.");
+        ui.slider(up, "Sharpness", "Contrast-adaptive sharpening (RCAS) after upscaling. 0% turns it off.", 0, 100, 5,
                 prefs.sharpnessPercent(), v -> v + "%", v -> {
                     prefs.putInt("sharpness", v);
                     customized();
                     pushSettings();
                 });
-        ui.footnote(p, "Pair FSR with a lower Resolution: in Shizuku mode the game then renders fewer "
-                + "pixels and FSR rebuilds the detail for the screen. DLSS and XeSS can't run on "
-                + "Android (they need NVIDIA / Intel GPUs and their SDKs); FSR 1 is AMD's open upscaler "
-                + "that works on any GPU.");
+        ui.footnote(p, "Pair an upscaler with a lower Resolution: in Shizuku mode the game then renders "
+                + "fewer pixels and the upscaler rebuilds the detail for the screen. FSR 2/3/4, SGSR 2, "
+                + "DLSS and XeSS need the game's own motion vectors and depth, which a captured frame "
+                + "doesn't have, so only spatial upscalers can work here.");
 
         LinearLayout lsfg = ui.section(p, "LSFG");
         ui.slider(lsfg, "Flow scale", "Resolution of the motion estimation. Lower is faster.", 25, 100, 5,
@@ -1153,6 +1157,13 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 return "Fastest generation and the only option for LSFG. Can slow down games that "
                         + "already use the whole GPU.";
         }
+    }
+
+    private void setInt(String key, int v) {
+        prefs.putInt(key, v);
+        customized();
+        pushSettings();
+        refresh();
     }
 
     private void setBool(String key, boolean v) {
@@ -1630,9 +1641,9 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         if (launchOptions != null && !prefs.targetPackage().isEmpty()) {
             // portrait launch bar: one line that says how it will run, or what is missing
             String modeName = BuildConfig.QUEST ? "" : (shizukuMode ? "Shizuku · " : "Capture · ");
-            boolean fsr = prefs.fsr() && prefs.renderScalePercent() < 100 && prefs.processor() != NativeEngine.PROCESSOR_CPU;
+            boolean fsr = prefs.upscaler() > 0 && prefs.renderScalePercent() < 100 && prefs.processor() != NativeEngine.PROCESSOR_CPU;
             String compact = running ? "Running · " + gen : vrTarget ? hint
-                    : modeName + gen + " · " + prefs.renderScalePercent() + "%" + (fsr ? " + FSR" : "");
+                    : modeName + gen + " · " + prefs.renderScalePercent() + "%" + (fsr ? " + " + Prefs.UPSCALERS[prefs.upscaler()] : "");
             String missing = vrTarget || shizukuMode ? "Shizuku off · see Setup" : "Overlay off · see Setup";
             selDetail.setText(ready || running ? compact : missing);
             selDetail.setTextColor(getColor(ready || running ? R.color.fg_text_2 : R.color.fg_warn));

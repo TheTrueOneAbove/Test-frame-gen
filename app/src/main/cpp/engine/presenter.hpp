@@ -45,11 +45,11 @@ public:
     void detach();
     [[nodiscard]] bool attached() const { return window_ != nullptr; }
     void setPreRotate(bool on);
-    /// FSR 1 upscaling of frames smaller than the content area on screen;
-    /// {@code sharpness} 0 .. 1 (RCAS).
-    void setUpscale(bool fsr, float sharpness);
-    /// whether the last presented frame went through FSR
-    [[nodiscard]] bool lastFrameUpscaled() const { return lastUpscaled_; }
+    /// Upscaling of frames smaller than the content area on screen
+    /// (Upscaler::Mode), anti-aliasing (Upscaler::Aa); {@code sharpness} 0 .. 1 (RCAS).
+    void setUpscale(int mode, int aa, float sharpness);
+    /// upscaler mode the last presented frame went through (0: none)
+    [[nodiscard]] int lastFrameUpscaled() const { return lastUpscaled_; }
 
     /// acquire, draw and present one frame
     VkResult present(const Draw& draw);
@@ -60,7 +60,8 @@ private:
     bool createSwapchain(std::string& err);
     void destroySwapchain(bool keepHandle);
     void computeRect(uint32_t contentW, uint32_t contentH, float rect[4]) const;
-    bool prepareUpscale(const Draw& draw, const float rect[4]);
+    /// returns the upscale mode for this frame; {@code chain}: the Upscaler runs
+    int prepareUpscale(const Draw& draw, const float rect[4], bool& chain);
 
     static constexpr uint32_t kFrames = 3;
 
@@ -68,10 +69,11 @@ private:
     VkRenderPass renderPass_ = VK_NULL_HANDLE;
     GfxPipelines gfx_;
     Upscaler upscaler_;
-    bool fsr_ = false;
+    int mode_ = 0;
+    int aa_ = 0;
     float sharpness_ = 0.8F;
     bool fsrWarned_ = false;
-    bool lastUpscaled_ = false;
+    int lastUpscaled_ = 0;
     VkCommandPool cmdPool_ = VK_NULL_HANDLE;
     std::array<VkCommandBuffer, kFrames> cmds_{};
     std::array<VkFence, kFrames> fences_{};

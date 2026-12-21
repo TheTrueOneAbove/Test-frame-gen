@@ -85,22 +85,33 @@ bool Upscaler::init(const VkCtx& ctx, VkPipelineCache cache, const GfxPipelines&
     VkShaderModule wfs = makeShaderModule(dev, spv::warp_frag, sizeof(spv::warp_frag));
     VkShaderModule efs = makeShaderModule(dev, spv::easu_frag, sizeof(spv::easu_frag));
     VkShaderModule rfs = makeShaderModule(dev, spv::rcas_frag, sizeof(spv::rcas_frag));
-    if (vs && wfs && efs && rfs) {
+    VkShaderModule sfs = makeShaderModule(dev, spv::sgsr1_frag, sizeof(spv::sgsr1_frag));
+    VkShaderModule lfs = makeShaderModule(dev, spv::lanczos_frag, sizeof(spv::lanczos_frag));
+    VkShaderModule ffs = makeShaderModule(dev, spv::fxaa_frag, sizeof(spv::fxaa_frag));
+    VkShaderModule tfs = makeShaderModule(dev, spv::taa_frag, sizeof(spv::taa_frag));
+    VkShaderModule bfs = makeShaderModule(dev, spv::blit_frag, sizeof(spv::blit_frag));
+    if (vs && wfs && efs && rfs && sfs && lfs && ffs && tfs && bfs) {
         warp_ = makeFullscreenPipeline(dev, cache, offscreen_, gfx.warpLayout, vs, wfs);
         easu_ = makeFullscreenPipeline(dev, cache, offscreen_, gfx.blitLayout, vs, efs);
         rcas_ = makeFullscreenPipeline(dev, cache, finalPass, gfx.blitLayout, vs, rfs);
+        sgsr_ = makeFullscreenPipeline(dev, cache, offscreen_, gfx.blitLayout, vs, sfs);
+        lanczos_ = makeFullscreenPipeline(dev, cache, offscreen_, gfx.blitLayout, vs, lfs);
+        fxaa_ = makeFullscreenPipeline(dev, cache, offscreen_, gfx.blitLayout, vs, ffs);
+        taa_ = makeFullscreenPipeline(dev, cache, offscreen_, gfx.warpLayout, vs, tfs);
+        copy_ = makeFullscreenPipeline(dev, cache, offscreen_, gfx.blitLayout, vs, bfs);
     }
-    for (VkShaderModule m : {vs, wfs, efs, rfs})
+    for (VkShaderModule m : {vs, wfs, efs, rfs, sfs, lfs, ffs, tfs, bfs})
         if (m) vkDestroyShaderModule(dev, m, nullptr);
-    if (!warp_ || !easu_ || !rcas_) {
+    if (!warp_ || !easu_ || !rcas_ || !sgsr_ || !lanczos_ || !fxaa_ || !taa_ || !copy_) {
         err = "fsr: pipelines";
         destroy();
         return false;
     }
-    const VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2};
+    // 5 single-image sets + 2 three-image TAA sets
+    const VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 11};
     const VkDescriptorPoolCreateInfo pci{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .maxSets = 2,
+        .maxSets = 7,
         .poolSizeCount = 1,
         .pPoolSizes = &ps,
     };
@@ -109,12 +120,13 @@ bool Upscaler::init(const VkCtx& ctx, VkPipelineCache cache, const GfxPipelines&
         destroy();
         return false;
     }
-    const VkDescriptorSetLayout layouts[2] = {gfx.blitSetLayout, gfx.blitSetLayout};
-    VkDescriptorSet sets[2] = {};
+    const VkDescriptorSetLayout b = gfx.blitSetLayout;
+    const VkDescriptorSetLayout layouts[7] = {b, b, b, b, b, gfx.warpSetLayout, gfx.warpSetLayout};
+    VkDescriptorSet sets[7] = {};
     const VkDescriptorSetAllocateInfo ai{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
         .descriptorPool = pool_,
-        .descriptorSetCount = 2,
+        .descriptorSetCount = 7,
         .pSetLayouts = layouts,
     };
     if (vkAllocateDescriptorSets(dev, &ai, sets) != VK_SUCCESS) {
@@ -124,6 +136,11 @@ bool Upscaler::init(const VkCtx& ctx, VkPipelineCache cache, const GfxPipelines&
     }
     genSet_ = sets[0];
     upSet_ = sets[1];
+    aaSet_ = sets[2];
+    histSet_[0] = sets[3];
+    histSet_[1] = sets[4];
+    taaSet_[0] = sets[5];
+    taaSet_[1] = sets[6];
     return true;
 }
 
@@ -133,15 +150,17 @@ void Upscaler::destroy() {
         return;
     }
     const VkDevice dev = ctx_->device;
-    gen_.destroy(dev);
-    up_.destroy(dev);
+    for (Target* t : {&gen_, &up_, &aa_, &hist_[0], &hist_[1]})
+        t->destroy(dev);
     if (pool_) vkDestroyDescriptorPool(dev, pool_, nullptr);
-    for (VkPipeline p : {warp_, easu_, rcas_})
+    for (VkPipeline p : {warp_, easu_, rcas_, sgsr_, lanczos_, fxaa_, taa_, copy_})
         if (p) vkDestroyPipeline(dev, p, nullptr);
     if (offscreen_) vkDestroyRenderPass(dev, offscreen_, nullptr);
     pool_ = VK_NULL_HANDLE;
-    genSet_ = upSet_ = VK_NULL_HANDLE;
-    warp_ = easu_ = rcas_ = VK_NULL_HANDLE;
+    genSet_ = upSet_ = aaSet_ = VK_NULL_HANDLE;
+    histSet_[0] = histSet_[1] = taaSet_[0] = taaSet_[1] = VK_NULL_HANDLE;
+    warp_ = easu_ = rcas_ = sgsr_ = lanczos_ = fxaa_ = taa_ = copy_ = VK_NULL_HANDLE;
+    taaValid_ = false;
     offscreen_ = VK_NULL_HANDLE;
     ctx_ = nullptr;
     gfx_ = nullptr;
@@ -174,25 +193,61 @@ bool Upscaler::makeTarget(Target& t, uint32_t w, uint32_t h, VkDescriptorSet set
     return true;
 }
 
+namespace {
+bool sizeIs(const GpuImage& img, uint32_t w, uint32_t h) { return img.width == w && img.height == h; }
+} // namespace
+
 bool Upscaler::needsRealloc(uint32_t srcW, uint32_t srcH, uint32_t outW, uint32_t outH,
-                            bool warp) const {
-    if (up_.img.width != outW || up_.img.height != outH)
+                            bool warp, int aa) const {
+    if (outW != 0 && !sizeIs(up_.img, outW, outH))
         return true;
-    return warp && (gen_.img.width != srcW || gen_.img.height != srcH);
+    if ((warp || aa == kTaa) && !sizeIs(gen_.img, srcW, srcH))
+        return true;
+    if (aa == kFxaa && !sizeIs(aa_.img, srcW, srcH))
+        return true;
+    return aa == kTaa && (!sizeIs(hist_[0].img, srcW, srcH) || !sizeIs(hist_[1].img, srcW, srcH));
 }
 
 bool Upscaler::prepare(uint32_t srcW, uint32_t srcH, uint32_t outW, uint32_t outH, bool warp,
-                       std::string& err) {
-    if (!ready() || srcW == 0 || srcH == 0 || outW == 0 || outH == 0) {
+                       int aa, std::string& err) {
+    if (!ready() || srcW == 0 || srcH == 0) {
         err = "fsr: not ready";
         return false;
     }
-    if ((up_.img.width != outW || up_.img.height != outH) &&
-        !makeTarget(up_, outW, outH, upSet_, err))
+    if (outW != 0 && !sizeIs(up_.img, outW, outH) && !makeTarget(up_, outW, outH, upSet_, err))
         return false;
-    if (warp && (gen_.img.width != srcW || gen_.img.height != srcH) &&
-        !makeTarget(gen_, srcW, srcH, genSet_, err))
+    bool genChanged = false;
+    if ((warp || aa == kTaa) && !sizeIs(gen_.img, srcW, srcH)) {
+        if (!makeTarget(gen_, srcW, srcH, genSet_, err))
+            return false;
+        genChanged = true;
+    }
+    if (aa == kFxaa && !sizeIs(aa_.img, srcW, srcH) && !makeTarget(aa_, srcW, srcH, aaSet_, err))
         return false;
+    if (aa == kTaa) {
+        bool histChanged = false;
+        for (int i = 0; i < 2; i++) {
+            if (sizeIs(hist_[i].img, srcW, srcH))
+                continue;
+            if (!makeTarget(hist_[i], srcW, srcH, histSet_[i], err))
+                return false;
+            histChanged = true;
+        }
+        if (histChanged || genChanged) {
+            // taaSet_[i]: binding 0 history (the other target), 1 current, 2 unused (current)
+            for (int i = 0; i < 2; i++) {
+                const VkDescriptorImageInfo infos[3] = {
+                    {gfx_->sampler, hist_[1 - i].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                    {gfx_->sampler, gen_.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                    {gfx_->sampler, gen_.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                };
+                VkWriteDescriptorSet wr[3];
+                for (uint32_t k = 0; k < 3; k++) wr[k] = writeSampled(taaSet_[i], k, &infos[k]);
+                vkUpdateDescriptorSets(ctx_->device, 3, wr, 0, nullptr);
+            }
+            taaValid_ = false;
+        }
+    }
     return true;
 }
 
@@ -218,23 +273,44 @@ void Upscaler::draw(VkCommandBuffer cmd, const Target& t, VkPipeline pipe,
     vkCmdEndRenderPass(cmd);
 }
 
-void Upscaler::recordPre(VkCommandBuffer cmd, VkDescriptorSet srcSet, bool warp,
-                         const PresentPush& warpPush) {
-    VkDescriptorSet easuSrc = srcSet;
-    if (warp) {
+VkDescriptorSet Upscaler::recordPre(VkCommandBuffer cmd, VkDescriptorSet srcSet, bool warp,
+                                   const PresentPush& warpPush, int mode, int aa) {
+    VkDescriptorSet s = srcSet;
+    if (warp || aa == kTaa) {
         PresentPush wp = warpPush;
         wp.rect[0] = 0.0F;
         wp.rect[1] = 0.0F;
         wp.rect[2] = 1.0F;
         wp.rect[3] = 1.0F;
         wp.transform = 0;
-        draw(cmd, gen_, warp_, gfx_->warpLayout, srcSet, wp);
-        easuSrc = genSet_;
+        if (warp)
+            draw(cmd, gen_, warp_, gfx_->warpLayout, srcSet, wp);
+        else
+            draw(cmd, gen_, copy_, gfx_->blitLayout, srcSet, wp);
+        s = genSet_;
     }
+    if (aa == kFxaa) {
+        draw(cmd, aa_, fxaa_, gfx_->blitLayout, s, PresentPush{});
+        s = aaSet_;
+    } else if (aa == kTaa) {
+        PresentPush tp{};
+        tp.params[0] = taaValid_ ? 0.0F : 1.0F;
+        tp.params[1] = 0.8F; // history weight: ~5 frames of accumulation
+        draw(cmd, hist_[histCur_], taa_, gfx_->warpLayout, taaSet_[histCur_], tp);
+        s = histSet_[histCur_];
+        histCur_ ^= 1U;
+        taaValid_ = true;
+    } else {
+        taaValid_ = false;
+    }
+    if (mode == kNone)
+        return s;
     PresentPush ep{};
     ep.flowSize[0] = static_cast<float>(up_.img.width);
     ep.flowSize[1] = static_cast<float>(up_.img.height);
-    draw(cmd, up_, easu_, gfx_->blitLayout, easuSrc, ep);
+    const VkPipeline pipe = mode == kSgsr1 ? sgsr_ : mode == kLanczos ? lanczos_ : easu_;
+    draw(cmd, up_, pipe, gfx_->blitLayout, s, ep);
+    return upSet_;
 }
 
 void Upscaler::recordFinal(VkCommandBuffer cmd, const PresentPush& push) {

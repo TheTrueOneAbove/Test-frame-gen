@@ -41,9 +41,16 @@ public final class Prefs {
     /** capture / virtual display resolution in percent of the screen */
     public int renderScalePercent() { return clamp(sp.getInt("renderScale", 100), 50, 100); }
     public boolean adaptive() { return sp.getBoolean("adaptive", true); }
-    /** AMD FSR 1 upscaling of frames captured below the screen resolution. */
-    public boolean fsr() { return sp.getBoolean("fsr", false); }
-    /** FSR RCAS sharpening strength, 0 .. 100 %. */
+    /** Upscaler for frames captured below the screen resolution: 0 bilinear, 1 FSR 1, 2 SGSR 1, 3 Lanczos. */
+    public static final String[] UPSCALERS = {"Bilinear", "FSR 1", "SGSR", "Lanczos"};
+    public int upscaler() {
+        if (!sp.contains("upscaler")) return sp.getBoolean("fsr", false) ? 1 : 0; // older "fsr" switch
+        return clamp(sp.getInt("upscaler", 0), 0, 3);
+    }
+    /** Anti-aliasing at capture resolution: 0 off, 1 FXAA, 2 TAA. */
+    public static final String[] AA_MODES = {"Off", "FXAA", "TAA"};
+    public int aa() { return clamp(sp.getInt("aa", 0), 0, 2); }
+    /** RCAS sharpening strength after upscaling, 0 .. 100 %. */
     public int sharpnessPercent() { return clamp(sp.getInt("sharpness", 80), 0, 100); }
     public float sharpness() { return sharpnessPercent() / 100f; }
     /** NativeEngine.PROCESSOR_*: GPU, CPU + GPU, CPU or LSFG + CPU frame generation. */
@@ -148,8 +155,9 @@ public final class Prefs {
         }
         // GPU-heavy games: LSFG while there is headroom, the CPU takes over when the game needs the GPU
         int processor = preset == PRESET_HEAVY ? NativeEngine.PROCESSOR_LSFG_CPU : NativeEngine.PROCESSOR_GPU;
-        // FSR only does something below 100 %; there it is sharper than bilinear for little GPU time
-        sp.edit().putBoolean("fsr", scale < 100).putInt("sharpness", 80)
+        // upscaling only does something below 100 %; keep a chosen upscaler, else FSR 1
+        int up = scale >= 100 ? 0 : upscaler() == 0 ? 1 : upscaler();
+        sp.edit().putInt("upscaler", up).putInt("sharpness", 80)
                 .putInt("preset", preset).putInt("renderScale", scale).putInt("lsfgFlow", flow)
                 .putInt("processor", processor).putBoolean("protectGame", true)
                 .putInt("multiplier", mult).putBoolean("lsfgPerf", perf).putInt("builtinQuality", quality)

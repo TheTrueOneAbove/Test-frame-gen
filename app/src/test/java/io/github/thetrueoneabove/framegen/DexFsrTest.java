@@ -34,13 +34,13 @@ public class DexFsrTest {
     @Test
     public void presetsTurnOnFsrBelowFullResolution() {
         Prefs p = new Prefs(RuntimeEnvironment.getApplication());
-        assertFalse(p.fsr());
+        assertEquals(0, p.upscaler());
         assertEquals(80, p.sharpnessPercent());
 
         p.applyPreset(Prefs.PRESET_DEX);
         assertEquals(Prefs.PRESET_DEX, p.preset());
         assertEquals(67, p.renderScalePercent());
-        assertTrue(p.fsr());
+        assertEquals(1, p.upscaler());
         assertEquals(0.8f, p.sharpness(), 1e-6);
         assertEquals(2, p.multiplier());
         assertEquals(60, p.lsfgFlowPercent());
@@ -51,9 +51,9 @@ public class DexFsrTest {
 
         p.applyPreset(Prefs.PRESET_QUALITY);
         assertEquals(100, p.renderScalePercent());
-        assertFalse(p.fsr()); // nothing to upscale at 100 %
+        assertEquals(0, p.upscaler()); // nothing to upscale at 100 %
         p.applyPreset(Prefs.PRESET_ELITE);
-        assertTrue(p.fsr());
+        assertEquals(1, p.upscaler());
 
         assertEquals(Prefs.PRESET_NAMES.length, Prefs.PRESET_DETAILS.length);
         assertEquals(Prefs.PRESET_NAMES.length, AiTools.PRESET_IDS.length);
@@ -63,7 +63,7 @@ public class DexFsrTest {
     @Test
     public void hudShowsFsr() {
         float[] s = {60, 120, 1.2f, 1, 2, 1280, 720, 2.5f, 0, 1};
-        assertTrue(Hud.format(s, "ok"), Hud.format(s, "ok").contains("1280x720 FSR"));
+        assertTrue(Hud.format(s, "ok"), Hud.format(s, "ok").contains("1280x720 FSR 1"));
         s[9] = 0;
         assertFalse(Hud.format(s, "ok").contains("FSR"));
         // older stats arrays (no FSR slot) still format
@@ -80,16 +80,16 @@ public class DexFsrTest {
         AiClientTest.FakeHost host = new AiClientTest.FakeHost();
         AiTools tools = new AiTools(host);
         AiClient.ToolOutcome r = tools.run("update_settings", new JSONObject()
-                .put("fsr_upscaling", true).put("fsr_sharpness_percent", 40));
+                .put("upscaler", "fsr1").put("sharpness_percent", 40));
         assertFalse(r.error);
-        assertTrue(host.prefs.fsr());
+        assertEquals(1, host.prefs.upscaler());
         assertEquals(40, host.prefs.sharpnessPercent());
-        assertTrue(tools.run("update_settings", new JSONObject().put("fsr_sharpness_percent", 150)).error);
+        assertTrue(tools.run("update_settings", new JSONObject().put("sharpness_percent", 150)).error);
         assertEquals(40, host.prefs.sharpnessPercent());
 
         JSONObject st = new JSONObject(tools.run("get_status", new JSONObject()).json).getJSONObject("settings");
-        assertTrue(st.getBoolean("fsr_upscaling"));
-        assertEquals(40, st.getInt("fsr_sharpness_percent"));
+        assertEquals("fsr1", st.getString("upscaler"));
+        assertEquals(40, st.getInt("sharpness_percent"));
 
         if (!BuildConfig.QUEST) {
             tools.run("apply_preset", new JSONObject().put("preset", "dex_mode"));

@@ -56,8 +56,9 @@ struct Config {
     bool bypass = false;           ///< show real frames only
     Processor processor = Processor::Gpu; ///< applied when the capture surface is created
     bool protectGame = true;       ///< back off automatically when the game loses frames
-    bool fsr = false;              ///< FSR 1 upscaling when frames are smaller than the screen
-    float sharpness = 0.8F;        ///< FSR RCAS sharpness 0 .. 1
+    int32_t upscaler = 0;          ///< 0 bilinear, 1 FSR 1, 2 SGSR 1, 3 Lanczos (frames smaller than the screen)
+    int32_t aa = 0;                ///< 0 off, 1 FXAA, 2 TAA (at source resolution)
+    float sharpness = 0.8F;        ///< RCAS sharpness 0 .. 1 after upscaling
 };
 
 struct Stats {
@@ -70,7 +71,7 @@ struct Stats {
     int32_t multiplier = 1;
     int32_t width = 0;
     int32_t height = 0;
-    int32_t upscaled = 0;          ///< 1 while frames go through FSR
+    int32_t upscaled = 0;          ///< upscaler mode of the last frame (0: none)
     int32_t lsfgPaused = 0;        ///< 1 while LSFG is idle: the display can't show a generated frame
 };
 
