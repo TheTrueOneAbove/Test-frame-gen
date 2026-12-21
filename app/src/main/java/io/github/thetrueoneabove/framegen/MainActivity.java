@@ -838,6 +838,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 prefs.adaptive(), v -> setBool("adaptive", v));
         ui.toggle(gen, "Performance overlay", "Frame rate, generator and GPU time on screen",
                 prefs.showHud(), v -> setBool("hud", v));
+        ui.toggle(gen, "Performance graph", "Last minute of fps and battery temperature under the overlay. "
+                + "Needs the performance overlay", prefs.showGraph(), v -> setBool("hudGraph", v));
 
         LinearLayout cap = ui.section(p, "Capture");
         ui.slider(cap, "Resolution", "Lower is cheaper. In Shizuku mode this is also the game's render "
@@ -851,7 +853,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         LinearLayout up = ui.section(p, "Upscaling");
         ui.segmented(up, "Upscaler", Prefs.UPSCALERS, prefs.upscaler(), v -> setInt("upscaler", v));
         ui.paragraph(up, "For frames captured below your screen resolution. FSR 1: AMD's edge-adaptive "
-                + "upscaler. SGSR: Qualcomm's Snapdragon upscaler, the cheapest on Adreno. Lanczos: "
+                + "upscaler. Snapdragon GSR: Qualcomm's Game Super Resolution 1, the sharpest here and the cheapest on Adreno. Lanczos: "
                 + "classic sharp filter. Works on GPU and CPU + GPU processors.");
         ui.segmented(up, "Anti-aliasing", Prefs.AA_MODES, prefs.aa(), v -> setInt("aa", v));
         ui.paragraph(up, "Smooths jagged edges before upscaling. FXAA is cheap. TAA also calms shimmer on "
@@ -863,7 +865,9 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                     pushSettings();
                 });
         ui.footnote(p, "Pair an upscaler with a lower Resolution: in Shizuku mode the game then renders "
-                + "fewer pixels and the upscaler rebuilds the detail for the screen. FSR 2/3/4, SGSR 2, "
+                + "fewer pixels and the upscaler rebuilds the detail for the screen. In overlay mode the game "
+                + "still renders at full resolution, so there an upscaler only costs detail: keep Resolution "
+                + "at 100%. The overlay names the upscaler while it runs. FSR 2/3/4, Snapdragon GSR 2, "
                 + "DLSS and XeSS need the game's own motion vectors and depth, which a captured frame "
                 + "doesn't have, so only spatial upscalers can work here.");
 
@@ -1168,7 +1172,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     private void setBool(String key, boolean v) {
         prefs.putBool(key, v);
-        if (!"hud".equals(key)) customized();
+        if (!"hud".equals(key) && !"hudGraph".equals(key)) customized();
         pushSettings();
         refresh();
     }

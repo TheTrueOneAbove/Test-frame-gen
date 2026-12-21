@@ -261,7 +261,8 @@ int main() {
 
         // Draws like Presenter::present into a tw x th "swapchain" image.
         // mode 0: bilinear blit, 1: FSR, 2: FSR on a generated (warped) frame
-        auto draw = [&](int mode, float sharp, int transform, uint32_t tw, uint32_t th) {
+        auto draw = [&](int up, float sharp, int transform, uint32_t tw, uint32_t th, bool warp = false,
+                        int aa = 0) {
             GpuImage target;
             if (!target.create(ctx, tw, th, VK_FORMAT_R8G8B8A8_UNORM,
                                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, err))
@@ -289,13 +290,14 @@ int main() {
             defaultWarpParams(pc.params);
             const uint32_t outW = uint32_t(std::lround(pc.rect[2] * lw));
             const uint32_t outH = uint32_t(std::lround(pc.rect[3] * lh));
-            const bool warp = mode == 2;
-            if (mode != 0 && !fsr.prepare(cs.w, cs.h, outW, outH, warp, err)) {
+            const bool pre = up != 0 || aa != 0 || warp;
+            if (pre && !fsr.prepare(cs.w, cs.h, up ? outW : 0, up ? outH : 0, warp, aa, err)) {
                 std::fprintf(stderr, "fsr prepare: %s\n", err.c_str());
                 std::abort();
             }
             host.submit([&](VkCommandBuffer cmd) {
-                if (mode != 0) fsr.recordPre(cmd, warp ? warpSet : blitSet, warp, pc);
+                VkDescriptorSet shown = blitSet;
+                if (pre) shown = fsr.recordPre(cmd, warp ? warpSet : blitSet, warp, pc, up, aa);
                 const VkClearValue clear{};
                 const VkRenderPassBeginInfo rbi{.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
                                                 .renderPass = rp, .framebuffer = fb,
@@ -306,14 +308,14 @@ int main() {
                 const VkRect2D sc{{0, 0}, {tw, th}};
                 vkCmdSetViewport(cmd, 0, 1, &vp);
                 vkCmdSetScissor(cmd, 0, 1, &sc);
-                if (mode != 0) {
+                if (up != 0) {
                     PresentPush rpc = pc;
                     rpc.params[0] = sharp;
                     fsr.recordFinal(cmd, rpc);
                 } else {
                     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx.blit);
                     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx.blitLayout, 0, 1,
-                                            &blitSet, 0, nullptr);
+                                            &shown, 0, nullptr);
                     vkCmdPushConstants(cmd, gfx.blitLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
                     vkCmdDraw(cmd, 3, 1, 0, 0);
                 }
@@ -344,8 +346,36 @@ int main() {
         if (!(pF > pB)) { std::printf("FAIL: FSR not better than bilinear\n"); ok = false; }
         if (!(sF > sE && sE > sB)) { std::printf("FAIL: sharpness order\n"); ok = false; }
 
+        // other spatial upscalers, each with RCAS 0.8 like the app
+        const char* upNames[] = {"", "FSR 1", "Snapdragon GSR", "Lanczos"};
+        for (int m = 2; m <= 3; m++) {
+            const auto o = draw(m, 0.8F, 0, OW, OH);
+            const double p = psnr(o, gt, OW, OH, 4), sh = sharpness(o, OW, OH);
+            std::printf("%s+RCAS: PSNR %.2f dB, sharpness %.2f\n", upNames[m], p, sh);
+            if (!(p > pB)) { std::printf("FAIL: %s not better than bilinear\n", upNames[m]); ok = false; }
+            if (!(sh > sB)) { std::printf("FAIL: %s not sharper than bilinear\n", upNames[m]); ok = false; }
+        }
+
+        // AA without upscaling (1:1 output) and before FSR
+        for (int aa = 1; aa <= 2; aa++) {
+            const char* an = aa == 1 ? "FXAA" : "TAA";
+            fsr.resetHistory();
+            draw(0, 0, 0, uint32_t(cs.w), uint32_t(cs.h), false, aa); // fills TAA history
+            const auto o = draw(0, 0, 0, uint32_t(cs.w), uint32_t(cs.h), false, aa);
+            const auto ref = draw(0, 0, 0, uint32_t(cs.w), uint32_t(cs.h));
+            double err2 = 0;
+            for (size_t i = 0; i < o.size(); i++) if (i % 4 != 3) err2 += std::abs(int(o[i]) - int(ref[i]));
+            const double mad = err2 / double(o.size() / 4 * 3);
+            const auto u = draw(1, 0.8F, 0, OW, OH, false, aa);
+            const double pu = psnr(u, gt, OW, OH, 4);
+            std::printf("%s: mean abs diff vs no-AA %.3f, %s+FSR PSNR %.2f dB\n", an, mad, an, pu);
+            if (!(mad > 0.0 && mad < 4.0)) { std::printf("FAIL: %s output off\n", an); ok = false; }
+            // FXAA blurs the source the scaler then enlarges: expect some loss vs FSR alone, not a collapse
+            if (!(pu > pF - 2.5)) { std::printf("FAIL: %s+FSR far below FSR\n", an); ok = false; }
+        }
+
         // generated frame path: zero motion -> identical to the real frame path
-        const auto gen = draw(2, 0.8F, 0, OW, OH);
+        const auto gen = draw(1, 0.8F, 0, OW, OH, true);
         int genDiff = 0;
         for (size_t i = 0; i < gen.size(); i++) genDiff = std::max(genDiff, std::abs(int(gen[i]) - int(full[i])));
         std::printf("generated-frame FSR path max diff vs real-frame path: %d\n", genDiff);

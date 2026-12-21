@@ -40,7 +40,7 @@ public class DexFsrTest {
         p.applyPreset(Prefs.PRESET_DEX);
         assertEquals(Prefs.PRESET_DEX, p.preset());
         assertEquals(67, p.renderScalePercent());
-        assertEquals(1, p.upscaler());
+        assertEquals(2, p.upscaler()); // Snapdragon GSR;
         assertEquals(0.8f, p.sharpness(), 1e-6);
         assertEquals(2, p.multiplier());
         assertEquals(60, p.lsfgFlowPercent());
@@ -53,7 +53,7 @@ public class DexFsrTest {
         assertEquals(100, p.renderScalePercent());
         assertEquals(0, p.upscaler()); // nothing to upscale at 100 %
         p.applyPreset(Prefs.PRESET_ELITE);
-        assertEquals(1, p.upscaler());
+        assertEquals(2, p.upscaler());
 
         assertEquals(Prefs.PRESET_NAMES.length, Prefs.PRESET_DETAILS.length);
         assertEquals(Prefs.PRESET_NAMES.length, AiTools.PRESET_IDS.length);
@@ -73,6 +73,20 @@ public class DexFsrTest {
         assertTrue(Hud.format(p, "ok").contains("LSFG paused"));
         p[10] = 0;
         assertTrue(Hud.format(p, "ok").contains("LSFG x1"));
+    }
+
+    @Test
+    public void perfGraphScaleAndThermals() {
+        float[] g = new float[Hud.Graph.N], o = new float[Hud.Graph.N];
+        assertEquals(60f, Hud.Graph.fpsScale(g, o, 0), 0f);
+        g[0] = 58; o[0] = 117;
+        assertEquals(120f, Hud.Graph.fpsScale(g, o, 1), 0f);
+        o[1] = 121;
+        assertEquals(150f, Hud.Graph.fpsScale(g, o, 2), 0f);
+        assertTrue(Hud.thermalLine(38.5f, 0.6f).contains("38.5\u00b0C"));
+        assertTrue(Hud.thermalLine(38.5f, 0.6f).contains("headroom 40%"));
+        assertTrue(Hud.thermalLine(45f, 1.1f).contains("throttling"));
+        assertTrue(Hud.thermalLine(Float.NaN, Float.NaN).contains("battery -"));
     }
 
     @Test
