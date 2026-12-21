@@ -117,7 +117,7 @@ final class GlassSegmented extends FrameLayout {
         addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         spring = new SpringAnimation(this, POS);
-        spring.setSpring(new SpringForce().setStiffness(520f).setDampingRatio(0.78f));
+        spring.setSpring(new SpringForce().setStiffness(460f).setDampingRatio(0.74f));
         spring.setMinimumVisibleChange(0.002f);
         selected = clamp(selectedIndex);
         setPos(selected);

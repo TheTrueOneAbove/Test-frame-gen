@@ -103,7 +103,7 @@ public final class GlassNavBar extends FrameLayout {
         for (int i = 0; i < menu.size(); i++) addItem(menu.getItem(i), i);
 
         spring = new SpringAnimation(this, POS);
-        spring.setSpring(new SpringForce().setStiffness(420f).setDampingRatio(0.76f));
+        spring.setSpring(new SpringForce().setStiffness(380f).setDampingRatio(0.72f));
         spring.setMinimumVisibleChange(0.002f);
     }
 
@@ -185,8 +185,8 @@ public final class GlassNavBar extends FrameLayout {
                 icon.animate().cancel();
                 icon.setScaleX(0.82f);
                 icon.setScaleY(0.82f);
-                icon.animate().scaleX(1f).scaleY(1f).setDuration(420)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(2.4f)).start();
+                icon.animate().scaleX(1f).scaleY(1f).setDuration(520)
+                        .setInterpolator(Glass.SPRING).start();
             }
         }
         if (listener != null) listener.onSelected(ids.get(index), again);
