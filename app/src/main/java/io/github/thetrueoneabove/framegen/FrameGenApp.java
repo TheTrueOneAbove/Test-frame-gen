@@ -16,6 +16,9 @@ public final class FrameGenApp extends Application {
     public void onCreate() {
         super.onCreate();
         AppLog.init(this);
+        // Vulkan 1.1, the engine's floor; without it no GPU upscaler can run
+        Prefs.vulkan = getPackageManager().hasSystemFeature(
+                android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x401000);
         rikka.sui.Sui.init(getPackageName()); // rooted phones with the Sui module need no Shizuku app
         File marker = new File(getFilesDir(), "zerofg_running");
         if (marker.exists()) {

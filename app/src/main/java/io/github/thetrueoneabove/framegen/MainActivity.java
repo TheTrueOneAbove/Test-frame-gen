@@ -112,6 +112,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private TextView libraryCount;
     private TextView libraryEmpty;
     private GlassSegmented filterGroup;
+    private GlassSegmented upscalerGroup;
 
     // LSFG page
     private UiKit.Row lsfgRow;
@@ -759,6 +760,9 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         ui.footnote(p, "This device: " + Prefs.deviceName() + ". Changing any setting below switches to a "
                 + "custom configuration.");
 
+        LinearLayout dev = ui.section(p, "This device");
+        dev.addView(new DeviceCard(this, ui, prefs::processor));
+
         LinearLayout proc = ui.section(p, "Processor");
         TextView[] procNote = new TextView[1];
         // shown order -> NativeEngine.PROCESSOR_*
@@ -772,6 +776,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             prefs.putInt("processor", v);
             customized();
             procNote[0].setText(processorNote(v));
+            lockUpscalers();
             pushSettings();
             refresh();
             if (sessionRunning()) snack("The processor change applies on the next launch");
@@ -853,7 +858,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 });
 
         LinearLayout up = ui.section(p, "Upscaling");
-        ui.segmented(up, "Upscaler", Prefs.UPSCALERS, prefs.upscaler(), v -> setInt("upscaler", v));
+        upscalerGroup = ui.segmented(up, "Upscaler", Prefs.UPSCALERS, prefs.upscaler(), v -> setInt("upscaler", v));
+        lockUpscalers();
         ui.paragraph(up, "For frames captured below your screen resolution. Works on GPU and CPU + GPU processors. "
                 + "All upscalers run on the GPU at screen size; CPU cost is none.\n"
                 + "Bilinear: plain stretch. GPU none.\n"
@@ -1195,6 +1201,13 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                         + "Cost: GPU medium to high (motion search and drawing, depends on the generator). "
                         + "CPU very low (only records and submits GPU work).";
         }
+    }
+
+    /** Blurs SGSR and GSR 2 where they can't run (CPU processor, or no Vulkan 1.1). */
+    private void lockUpscalers() {
+        if (upscalerGroup == null) return;
+        for (int u = 0; u < Prefs.UPSCALERS.length; u++)
+            upscalerGroup.setOptionEnabled(u, Prefs.upscalerSupported(u, prefs.processor()));
     }
 
     private void setInt(String key, int v) {

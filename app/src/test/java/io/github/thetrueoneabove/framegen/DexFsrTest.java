@@ -54,6 +54,17 @@ public class DexFsrTest {
         assertEquals(0, p.upscaler()); // nothing to upscale at 100 %
         p.applyPreset(Prefs.PRESET_ELITE);
         assertEquals(2, p.upscaler());
+        // 8 Elite+ and DeX mode replace any other upscaler with SGSR
+        p.putInt("upscaler", 4);
+        p.applyPreset(Prefs.PRESET_ELITE);
+        assertEquals(2, p.upscaler());
+        p.putInt("upscaler", 3);
+        p.applyPreset(Prefs.PRESET_DEX);
+        assertEquals(2, p.upscaler());
+        assertTrue(Prefs.upscalerSupported(1, NativeEngine.PROCESSOR_CPU));
+        assertFalse(Prefs.upscalerSupported(2, NativeEngine.PROCESSOR_CPU));
+        assertFalse(Prefs.upscalerSupported(4, NativeEngine.PROCESSOR_CPU));
+        assertTrue(Prefs.upscalerSupported(4, NativeEngine.PROCESSOR_GPU));
 
         assertEquals(Prefs.PRESET_NAMES.length, Prefs.PRESET_DETAILS.length);
         assertEquals(Prefs.PRESET_NAMES.length, AiTools.PRESET_IDS.length);
