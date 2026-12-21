@@ -33,6 +33,7 @@ public class DexFsrTest {
 
     @Test
     public void presetsTurnOnFsrBelowFullResolution() {
+        Prefs.vulkan = true; // Robolectric's device reports no Vulkan
         Prefs p = new Prefs(RuntimeEnvironment.getApplication());
         assertEquals(0, p.upscaler());
         assertEquals(80, p.sharpnessPercent());

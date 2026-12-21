@@ -179,8 +179,9 @@ final class AppLibrary {
             }
         }
 
+        /** A search on the phone looks through every app, whatever the filter says. */
         boolean gamesOnly() {
-            return gamesOnly;
+            return gamesOnly && (BuildConfig.QUEST || query.isEmpty());
         }
 
         int shownCount() {
@@ -193,7 +194,7 @@ final class AppLibrary {
                 if (BuildConfig.QUEST) {
                     // Quest: the two tabs are VR games and flat apps (strictly separate)
                     if (gamesOnly != a.vr) continue;
-                } else if (gamesOnly && !a.game && !a.pkg.equals(selected)) continue;
+                } else if (gamesOnly() && !a.game && !a.pkg.equals(selected)) continue;
                 if (!query.isEmpty() && !a.label.toLowerCase(Locale.ROOT).contains(query)
                         && !a.pkg.toLowerCase(Locale.ROOT).contains(query)) continue;
                 next.add(a);

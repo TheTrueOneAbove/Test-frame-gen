@@ -30,7 +30,7 @@ final class OverlayHost implements SurfaceHolder.Callback {
 
     private final Context context;
     private final NativeEngine engine;
-    private final boolean showHud;
+    private final Prefs prefs;
     private final float refreshRate;
     private WindowManager wm;
     private FrameLayout root;
@@ -38,10 +38,10 @@ final class OverlayHost implements SurfaceHolder.Callback {
     private boolean trusted;
     private Consumer<Integer> recordingCallback;
 
-    OverlayHost(Context context, NativeEngine engine, boolean showHud, float refreshRate) {
+    OverlayHost(Context context, NativeEngine engine, Prefs prefs, float refreshRate) {
         this.context = context;
         this.engine = engine;
-        this.showHud = showHud;
+        this.prefs = prefs;
         this.refreshRate = refreshRate;
     }
 
@@ -74,17 +74,15 @@ final class OverlayHost implements SurfaceHolder.Callback {
         surface.getHolder().addCallback(this);
         root.addView(surface, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (showHud) {
-            TextView text = new TextView(wctx);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP | Gravity.START);
-            int m = (int) (24 * wctx.getResources().getDisplayMetrics().density);
-            lp.setMargins(m, m, m, m);
-            root.addView(text, lp);
-            hud = new Hud(text, engine);
-            hud.start();
-        }
+        TextView text = new TextView(wctx);
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        int m = (int) (24 * wctx.getResources().getDisplayMetrics().density);
+        hlp.setMargins(m, m, m, m);
+        root.addView(text, hlp);
+        hud = new Hud(text, engine);
+        hud.apply(prefs);
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -118,6 +116,10 @@ final class OverlayHost implements SurfaceHolder.Callback {
 
     boolean isTrusted() {
         return trusted;
+    }
+
+    void applyHud() {
+        if (hud != null) hud.apply(prefs);
     }
 
     void setVisible(boolean visible) {

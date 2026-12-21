@@ -16,6 +16,7 @@ import android.os.Handler;
 import android.os.PowerManager;
 import android.os.Looper;
 import android.util.TypedValue;
+import android.view.View;
 import android.widget.TextView;
 
 import java.util.Locale;
@@ -25,7 +26,7 @@ final class Hud {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final TextView view;
     private final NativeEngine engine;
-    private final Graph graph; // null unless "Performance graph" is on
+    private Graph graph; // null unless "Performance graph" is on
     private boolean running;
     private int ticks;
     private float tempC = Float.NaN;
@@ -63,14 +64,20 @@ final class Hud {
         view.setBackgroundColor(0x990F0E0C); // warm table black, readable over any game
         int pad = (int) (4 * view.getResources().getDisplayMetrics().density);
         view.setPadding(pad * 2, pad, pad * 2, pad);
-        if (new Prefs(view.getContext()).showGraph()) {
-            float dp = view.getResources().getDisplayMetrics().density;
-            graph = new Graph(dp);
+        view.setCompoundDrawablePadding(pad);
+        view.setVisibility(View.GONE); // until apply()
+    }
+
+    /** Shows or hides the read-out and its graph, also while a game runs. */
+    void apply(Prefs prefs) {
+        if (prefs.showGraph() != (graph != null)) {
+            graph = graph != null ? null : new Graph(view.getResources().getDisplayMetrics().density);
+            ticks = 0;
             view.setCompoundDrawablesRelative(null, null, null, graph);
-            view.setCompoundDrawablePadding(pad);
-        } else {
-            graph = null;
         }
+        view.setVisibility(prefs.showHud() ? View.VISIBLE : View.GONE);
+        if (prefs.showHud()) start();
+        else stop();
     }
 
     /** Battery temperature (the sensor apps can read) and the system's throttling forecast. */
@@ -91,7 +98,7 @@ final class Hud {
         return "\n" + t + h;
     }
 
-    void start() {
+    private void start() {
         if (running) return;
         running = true;
         handler.post(tick);

@@ -52,6 +52,14 @@ To publish them all as GitHub releases, open **Actions → Publish releases → 
 workflow**. Versions that already have a release are skipped. FrameGen VR gets
 its own releases (tags `vr-v1.0.0`, ...).
 
+**Next version (on `main`, no release yet)**
+* **Settings per game.** Each game keeps its own mode and tuning and gets them
+  back when you pick it. Turn it off under **Tuning → Per game**.
+* **Recently played first** in the library.
+* **Hide or show the stats overlay while playing**, from the notification or the
+  in-game menu. The overlay and graph switches now apply to a running game.
+* **Search covers every app**, even with the Games filter on, and has a clear button.
+
 **New in 1.7.1**
 * **Segmented controls take a flick.** Letting go of a dragged thumb now carries
   the finger's speed into the spring and lands where the flick would coast to.
@@ -412,7 +420,7 @@ and drain the battery faster.
 2. In the **Library**, pick your game and tap **Launch**. In the Android
    dialog, choose **"A single app"** and pick the same game.
    * Do **not** choose "Entire screen". FrameGen would capture its own overlay.
-3. Stop or pause frame generation from the notification.
+3. Stop or pause frame generation, or hide the stats, from the notification.
 
 ### Shizuku mode
 1. Install and start Shizuku, then tap **Grant access** on the **Setup** page.

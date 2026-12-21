@@ -30,6 +30,7 @@ public final class CaptureService extends Service {
     static final String ACTION_START = "io.github.thetrueoneabove.framegen.START";
     static final String ACTION_STOP = "io.github.thetrueoneabove.framegen.STOP";
     static final String ACTION_TOGGLE_BYPASS = "io.github.thetrueoneabove.framegen.BYPASS";
+    static final String ACTION_TOGGLE_HUD = "io.github.thetrueoneabove.framegen.HUD";
     static final String ACTION_APPLY = "io.github.thetrueoneabove.framegen.APPLY";
     static final String EXTRA_RESULT_CODE = "resultCode";
     static final String EXTRA_RESULT_DATA = "resultData";
@@ -82,7 +83,8 @@ public final class CaptureService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if ((ACTION_TOGGLE_BYPASS.equals(action) || ACTION_APPLY.equals(action)) && !running) {
+        if ((ACTION_TOGGLE_BYPASS.equals(action) || ACTION_TOGGLE_HUD.equals(action)
+                || ACTION_APPLY.equals(action)) && !running) {
             // a notification action or settings push that arrived after the session ended:
             // don't leave an idle started service (and a stale notification) behind
             stopSelf(startId);
@@ -94,22 +96,27 @@ public final class CaptureService extends Service {
             updateNotification();
             return START_NOT_STICKY;
         }
+        if (ACTION_TOGGLE_HUD.equals(action)) {
+            prefs.putBool("hud", !prefs.showHud());
+            if (overlay != null) overlay.applyHud();
+            updateNotification();
+            return START_NOT_STICKY;
+        }
         if (ACTION_APPLY.equals(action)) {
-            if (engine != null) {
-                prefs = new Prefs(this);
-                engine.applySettings(prefs, bypass);
-            }
+            if (engine != null) engine.applySettings(prefs, bypass);
+            if (overlay != null) overlay.applyHud();
+            updateNotification();
             return START_NOT_STICKY;
         }
         if (!ACTION_START.equals(action) || running) {
             return START_NOT_STICKY;
         }
 
+        prefs = new Prefs(this);
         startForeground(NOTIFICATION_ID, buildNotification(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         running = true;
         GpuBoost.start(this);
-        prefs = new Prefs(this);
 
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
         Intent data = intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent.class);
@@ -148,7 +155,7 @@ public final class CaptureService extends Service {
             return START_NOT_STICKY;
         }
 
-        overlay = new OverlayHost(this, engine, prefs.showHud(), refresh);
+        overlay = new OverlayHost(this, engine, prefs, refresh);
         if (!overlay.show()) {
             overlay = null;
             fail("Allow \"Display over other apps\" or enable the Hyperframe accessibility service");
@@ -205,6 +212,8 @@ public final class CaptureService extends Service {
         PendingIntent bypassPi = PendingIntent.getService(this, 2,
                 new Intent(this, CaptureService.class).setAction(ACTION_TOGGLE_BYPASS),
                 PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent hudPi = PendingIntent.getService(this, 3,
+                new Intent(this, CaptureService.class).setAction(ACTION_TOGGLE_HUD), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, FrameGenApp.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_framegen)
                 .setContentTitle(bypass ? "Frame generation paused" : "Frame generation active")
@@ -213,6 +222,7 @@ public final class CaptureService extends Service {
                 .setOngoing(true)
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .addAction(new Notification.Action.Builder(null, bypass ? "Resume" : "Pause", bypassPi).build())
+                .addAction(new Notification.Action.Builder(null, prefs.showHud() ? "Hide stats" : "Show stats", hudPi).build())
                 .addAction(new Notification.Action.Builder(null, "Stop", stopPi).build())
                 .build();
     }
