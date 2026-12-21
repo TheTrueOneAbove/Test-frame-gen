@@ -45,7 +45,7 @@ final class AiTools implements AiClient.Tools {
     private static final String[] PROCESSORS = {"gpu", "cpu_gpu", "cpu", "lsfg_cpu"};
     private static final String[] GENERATORS = {"auto", "lsfg", "builtin", "zerofg", "ghost", "extrapolate", "pan"};
     private static final String[] QUALITIES = {"fast", "balanced", "quality"};
-    private static final String[] UPSCALER_IDS = {"bilinear", "fsr1", "sgsr", "lanczos"};
+    private static final String[] UPSCALER_IDS = {"bilinear", "fsr1", "sgsr", "lanczos", "gsr2"};
     private static final String[] AA_IDS = {"off", "fxaa", "taa"};
     private static final String[] ORIENTATIONS = {"landscape", "portrait", "current"};
     private static final String[] PAGES = BuildConfig.QUEST
@@ -149,8 +149,9 @@ final class AiTools implements AiClient.Tools {
                     .put("multiplier", intProp("Output frames per real frame.", 2, 6))
                     .put("render_scale_percent", intProp("Capture resolution in % of the screen.", 50, 100))
                     .put("upscaler", enumProp("Upscaler for frames captured below the screen resolution: "
-                            + "bilinear (off), fsr1 (AMD), sgsr (Qualcomm, cheapest on Adreno), lanczos. "
-                            + "FSR 2+/DLSS/XeSS need game motion vectors and can't work on captured frames.", UPSCALER_IDS))
+                            + "bilinear (off), fsr1 (AMD), sgsr (Qualcomm GSR 1, cheapest on Adreno), lanczos, "
+                            + "gsr2 (temporal GSR 2 fed by our own motion estimate, sharper on slow pans, costs more GPU). "
+                            + "FSR 2+/DLSS/XeSS need game motion vectors and depth.", UPSCALER_IDS))
                     .put("anti_aliasing", enumProp("Anti-aliasing at capture resolution; taa can soften fast motion.", AA_IDS))
                     .put("sharpness_percent", intProp("RCAS sharpening after upscaling in %, 0 = off.", 0, 100))
                     .put("lsfg_flow_scale_percent", intProp("LSFG optical flow resolution in %.", 25, 100))
@@ -367,7 +368,7 @@ final class AiTools implements AiClient.Tools {
                 case "render_scale_percent": err = putRange(p, "renderScale", v, 50, 100, changed, "resolution %d%%"); tuning |= err == null; break;
                 case "upscaler": {
                     int u = indexOf(UPSCALER_IDS, v);
-                    if (u < 0) err = "expected bilinear, fsr1, sgsr or lanczos";
+                    if (u < 0) err = "expected bilinear, fsr1, sgsr, lanczos or gsr2";
                     else { p.putInt("upscaler", u); changed.add("upscaler " + v); tuning = true; }
                     break;
                 }

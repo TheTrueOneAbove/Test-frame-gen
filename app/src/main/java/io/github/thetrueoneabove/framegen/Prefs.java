@@ -41,11 +41,11 @@ public final class Prefs {
     /** capture / virtual display resolution in percent of the screen */
     public int renderScalePercent() { return clamp(sp.getInt("renderScale", 100), 50, 100); }
     public boolean adaptive() { return sp.getBoolean("adaptive", true); }
-    /** Upscaler for frames captured below the screen resolution: 0 bilinear, 1 FSR 1, 2 Snapdragon GSR 1 (SGSR 1), 3 Lanczos. */
-    public static final String[] UPSCALERS = {"Bilinear", "FSR 1", "Snapdragon GSR", "Lanczos"};
+    /** Upscaler for frames captured below the screen resolution: 0 bilinear, 1 FSR 1, 2 SGSR (GSR 1), 3 Lanczos, 4 GSR 2 (temporal, our own motion estimate). */
+    public static final String[] UPSCALERS = {"Bilinear", "FSR 1", "SGSR", "Lanczos", "GSR 2"};
     public int upscaler() {
         if (!sp.contains("upscaler")) return sp.getBoolean("fsr", false) ? 1 : 0; // older "fsr" switch
-        return clamp(sp.getInt("upscaler", 0), 0, 3);
+        return clamp(sp.getInt("upscaler", 0), 0, UPSCALERS.length - 1);
     }
     /** Anti-aliasing at capture resolution: 0 off, 1 FXAA, 2 TAA. */
     public static final String[] AA_MODES = {"Off", "FXAA", "TAA"};
@@ -157,7 +157,7 @@ public final class Prefs {
         }
         // GPU-heavy games: LSFG while there is headroom, the CPU takes over when the game needs the GPU
         int processor = preset == PRESET_HEAVY ? NativeEngine.PROCESSOR_LSFG_CPU : NativeEngine.PROCESSOR_GPU;
-        // upscaling only does something below 100 %; keep a chosen upscaler, else Snapdragon GSR
+        // upscaling only does something below 100 %; keep a chosen upscaler, else SGSR
         // (best detail of the three in tools/host_test/fsr_test and the cheapest on Adreno)
         int up = scale >= 100 ? 0 : upscaler() == 0 ? 2 : upscaler();
         sp.edit().putInt("upscaler", up).putInt("sharpness", 80)

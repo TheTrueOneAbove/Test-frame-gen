@@ -12,7 +12,7 @@ VAL="$(dirname "$GLSLC")/spirv-val"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-shaders=(fullscreen.vert blit.frag warp.frag easu.frag rcas.frag sgsr1.frag lanczos.frag fxaa.frag taa.frag luma.comp down.comp search.comp smooth.comp scene.comp
+shaders=(fullscreen.vert blit.frag warp.frag easu.frag rcas.frag sgsr1.frag lanczos.frag fxaa.frag taa.frag gsr2_upscale.frag luma.comp down.comp search.comp smooth.comp scene.comp
          ghost_luma.comp ghost_down.comp ghost_motion.comp ghost_median.comp ghost_compose.comp
          ghost_pan.comp ghost_pan_fill.comp)
 

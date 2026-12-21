@@ -607,7 +607,10 @@ app/src/main/cpp/lsfg/    lsfg-vk backend port (GPL-3.0) + DXBC import
 app/src/main/cpp/thirdparty/dxbc/  DXVK's DXBC -> SPIR-V compiler (zlib)
 app/src/main/cpp/thirdparty/zerofg/  ZeroFG 1.3.0 generator (Apache-2.0 OR GPL-2.0-or-later)
 app/src/main/cpp/thirdparty/ghostframe/  ghostframe WGSL reference + LICENSE (MIT); GLSL port in shaders/ghost_*.comp
-app/src/main/cpp/shaders/ GLSL for the built-in generator (compiled into generated/)
+app/src/main/cpp/shaders/ GLSL for the built-in generator (compiled into generated/);
+                          sgsr1*.glsl/.frag and gsr2_upscale.frag are ports of Qualcomm's
+                          snapdragon-gsr shaders (BSD-3-Clause, Copyright (c) 2024-2025
+                          Qualcomm Innovation Center, Inc.; header kept in each file)
 tools/                    shader compiler script, host tests (interpolator + LSFG)
 ```
 

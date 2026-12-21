@@ -122,7 +122,7 @@ void Presenter::setPreRotate(bool on) {
 void Presenter::setUpscale(int mode, int aa, float sharpness) {
     if (aa != aa_)
         upscaler_.resetHistory();
-    mode_ = std::clamp(mode, 0, 3);
+    mode_ = std::clamp(mode, 0, 4);
     aa_ = std::clamp(aa, 0, 2);
     sharpness_ = std::clamp(sharpness, 0.0F, 1.0F);
 }
@@ -145,14 +145,16 @@ int Presenter::prepareUpscale(const Draw& draw, const float rect[4], bool& chain
         LOGI("upscale: mode %d (chosen %d) aa %d, %ux%u -> %ux%u", mode, mode_, aa_, draw.contentW,
              draw.contentH, outW, outH);
     }
-    if (mode == 0 && aa_ == 0)
+    // GSR 2 accumulates over frames itself: a second temporal blend (TAA) only blurs
+    const int aa = mode == Upscaler::kGsr2 ? 0 : aa_;
+    if (mode == 0 && aa == 0)
         return 0;
     const uint32_t upW = mode ? outW : 0;
     const uint32_t upH = mode ? outH : 0;
-    if (upscaler_.needsRealloc(draw.contentW, draw.contentH, upW, upH, draw.warp, aa_))
+    if (upscaler_.needsRealloc(draw.contentW, draw.contentH, upW, upH, draw.warp, aa, mode))
         vkQueueWaitIdle(ctx_.queue); // the intermediates are shared by frames in flight
     std::string err;
-    if (!upscaler_.prepare(draw.contentW, draw.contentH, upW, upH, draw.warp, aa_, err)) {
+    if (!upscaler_.prepare(draw.contentW, draw.contentH, upW, upH, draw.warp, aa, mode, err)) {
         if (!fsrWarned_) LOGW("upscale/AA off: %s", err.c_str());
         fsrWarned_ = true;
         return 0;
@@ -391,7 +393,9 @@ VkResult Presenter::present(const Draw& draw) {
                   VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     VkDescriptorSet chainSet = VK_NULL_HANDLE;
     if (chain)
-        chainSet = upscaler_.recordPre(cmd, draw.set, draw.warp, pc, upMode, aa_);
+        chainSet = upscaler_.recordPre(cmd, draw.set, draw.warp, pc, upMode,
+                                       upMode == Upscaler::kGsr2 ? 0 : aa_, draw.flowIdx,
+                                       draw.motionStep);
     const VkClearValue clear{};
     const VkRenderPassBeginInfo rbi{
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
