@@ -124,9 +124,34 @@ final class DeviceCard extends LinearLayout {
         }
     }
 
+    // Build.SOC_MODEL prefix -> {family, name}; variants like SM8750-AC match by prefix
+    private static final String[][] SOCS = {
+        {"SM8850", "Snapdragon", "8 Elite Gen 5"}, {"SM8750", "Snapdragon", "8 Elite"},
+        {"SM8735", "Snapdragon", "8s Gen 4"}, {"SM8650", "Snapdragon", "8 Gen 3"},
+        {"SM8635", "Snapdragon", "8s Gen 3"}, {"SM8550", "Snapdragon", "8 Gen 2"},
+        {"SM8475", "Snapdragon", "8+ Gen 1"}, {"SM8450", "Snapdragon", "8 Gen 1"},
+        {"SM8350", "Snapdragon", "888"}, {"SM8250", "Snapdragon", "865"},
+        {"SM7675", "Snapdragon", "7+ Gen 3"}, {"SM7550", "Snapdragon", "7 Gen 3"},
+        {"SM7475", "Snapdragon", "7+ Gen 2"}, {"SXR2230", "Snapdragon", "XR2 Gen 2"},
+        {"s5e9955", "Exynos", "2500"}, {"s5e9945", "Exynos", "2400"}, {"s5e9925", "Exynos", "2200"},
+        {"s5e8855", "Exynos", "1580"}, {"s5e8845", "Exynos", "1480"}, {"s5e8835", "Exynos", "1380"},
+        {"MT6991", "Dimensity", "9400"}, {"MT6989", "Dimensity", "9300"}, {"MT6985", "Dimensity", "9200"},
+        {"MT6899", "Dimensity", "8400"}, {"MT6897", "Dimensity", "8300"},
+    };
+
+    /** {family, name} for a known chip, else null. */
+    static String[] marketing(String model) {
+        if (model == null) return null;
+        for (String[] e : SOCS)
+            if (model.regionMatches(true, 0, e[0], 0, e[0].length())) return new String[] {e[1], e[2]};
+        return null;
+    }
+
     static String socName() {
         String model = Build.SOC_MODEL;
         if (model == null || model.isEmpty() || Build.UNKNOWN.equals(model)) return Build.HARDWARE;
+        String[] m = marketing(model);
+        if (m != null) return m[0] + " " + m[1] + " (" + model + ")";
         String maker = Build.SOC_MANUFACTURER;
         return maker == null || maker.isEmpty() || Build.UNKNOWN.equals(maker) ? model : maker + " " + model;
     }
@@ -190,6 +215,7 @@ final class DeviceCard extends LinearLayout {
         private final RectF r = new RectF();
         private final float dp;
         private final String name;
+        private final String family;
 
         Chip(Context ctx, UiKit ui) {
             super(ctx);
@@ -210,7 +236,9 @@ final class DeviceCard extends LinearLayout {
             small.setTextAlign(Paint.Align.CENTER);
             small.setTextSize(8 * dp);
             String m = Build.SOC_MODEL;
-            name = m == null || m.isEmpty() || Build.UNKNOWN.equals(m) ? Build.HARDWARE : m;
+            String[] known = marketing(m);
+            family = known != null ? known[0] : "CPU · GPU";
+            name = known != null ? known[1] : m == null || m.isEmpty() || Build.UNKNOWN.equals(m) ? Build.HARDWARE : m;
             setContentDescription("Processor " + socName());
         }
 
@@ -239,7 +267,7 @@ final class DeviceCard extends LinearLayout {
             while (label.measureText(name) > r.width() - 2 * dp && ts > 6 * dp) label.setTextSize(ts -= dp);
             float cy = r.centerY();
             c.drawText(name, r.centerX(), cy + ts * 0.2f, label);
-            c.drawText("CPU · GPU", r.centerX(), cy + ts * 0.2f + 10 * dp, small);
+            c.drawText(family, r.centerX(), cy - ts * 0.8f, small);
             // pin-1 dot
             c.drawCircle(left + 5 * dp, top + 5 * dp, 1.6f * dp, small);
         }
