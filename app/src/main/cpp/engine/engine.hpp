@@ -247,6 +247,8 @@ private:
     // LSFG GPU budget: 1 = flow <= 50 %, 2 = LSFG 3.1, 3 = flow <= 35 % (kept until settings change)
     int lsfgStep_ = 0;
     bool lsfgStepWasUp_ = false;
+    uint32_t lsfgBehind_ = 0, lsfgFrames_ = 0; // behind real frames / real frames in the current ~1 s window
+    double lsfgBehindRate_ = 0;               // behind share of the last finished window
     std::chrono::steady_clock::time_point lsfgStepAt_{}, lsfgOverSince_{}, lsfgUnderSince_{}, lsfgUpBlockedUntil_{};
     bool lsfgSkip_ = false;       ///< the display can't show a generated frame: LSFG not run
     int lsfgRun_ = 0;             ///< frames generated since the last skip
