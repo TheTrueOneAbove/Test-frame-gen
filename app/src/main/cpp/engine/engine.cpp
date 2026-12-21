@@ -1357,6 +1357,7 @@ void Engine::pace(size_t count, const std::function<VkResult(size_t)>& presentAt
         // processing already took the whole frame interval (the GPU is behind): the generated
         // frames are stale and the loop below would show one of them and drop the real frame
         behindCount_++;
+        lsfgBehind_++;
         countPresent(presentAt(realIndex));
         return;
     }
@@ -1554,13 +1555,13 @@ void Engine::updateEffective() {
     if (l >= 4) // last resort: show the game's own frames only
         eff.bypass = true;
 
-    // LSFG GPU budget (lsfgBudget): keep the chosen model as long as a smaller flow fits
+    // LSFG GPU budget (lsfgBudget): shrink the flow first, drop model 4 only when even 35 % flow is late
     if (lsfgStep_ >= 1)
         eff.lsfgFlowScale = std::min(eff.lsfgFlowScale, 0.5F);
     if (lsfgStep_ >= 2)
-        eff.lsfgModel4 = false;
-    if (lsfgStep_ >= 3)
         eff.lsfgFlowScale = std::min(eff.lsfgFlowScale, 0.35F);
+    if (lsfgStep_ >= 3)
+        eff.lsfgModel4 = false;
 
     const Config& o = effective_;
     const bool rebuild = eff.backend != o.backend || eff.multiplier != o.multiplier ||
@@ -1642,28 +1643,38 @@ void Engine::governor() {
     }
 }
 
-/// Keeps LSFG's GPU time within 40 % of the game's frame interval, so generated frames are ready
-/// before the next real frame (otherwise they are dropped and nothing looks generated). Steps
-/// down after 2 s over budget; steps back up after 10 s when the heavier setting is predicted to
-/// fit. A step up that is undone within 15 s blocks stepping up for 2 minutes.
+/// Keeps generated frames on time. Over budget means LSFG's GPU time is above 40 % of the game's
+/// frame interval (55 % at x2, which has one generated frame to fit, not several), or more than
+/// 10 % of real frames in the last ~1 s were shown without their generated ones ("behind": the
+/// direct symptom, which GPU timing misses when the game itself starves LSFG). Steps down after 2 s
+/// over budget; steps back up after 10 s when the heavier setting is predicted to fit and nothing
+/// was behind. A step up that is undone within 15 s blocks stepping up for 2 minutes.
 void Engine::lsfgBudget() {
     // idle (game near the refresh rate): generated frames aren't shown, so their cost tells us nothing
     const bool idle = lsfgIdleSince_.time_since_epoch().count() != 0;
     if (activeBackend_ != 1 || lsfgSkip_ || idle || intervalNs_ <= 0 || gpuMsEma_ <= 0) {
         lsfgOverSince_ = lsfgUnderSince_ = {};
+        lsfgBehind_ = lsfgFrames_ = 0;
+        lsfgBehindRate_ = 0;
         return;
     }
     const auto now = Clock::now();
-    if (now - lsfgStepAt_ < std::chrono::seconds(4)) // the rebuilt context's GPU time is still settling
+    if (now - lsfgStepAt_ < std::chrono::seconds(4)) { // the rebuilt context's GPU time is still settling
+        lsfgBehind_ = lsfgFrames_ = 0;
         return;
-    const double budgetMs = intervalNs_ / 1e6 * 0.4;
+    }
+    if (++lsfgFrames_ >= static_cast<uint32_t>(std::max(30.0, 1e9 / intervalNs_))) { // ~1 s window
+        lsfgBehindRate_ = static_cast<double>(lsfgBehind_) / lsfgFrames_;
+        lsfgBehind_ = lsfgFrames_ = 0;
+    }
     const Config& c = active_;
+    const double budgetMs = intervalNs_ / 1e6 * (effective_.multiplier <= 2 ? 0.55 : 0.4);
     auto matters = [&](int s) {
-        return s == 1 ? c.lsfgFlowScale > 0.5F : s == 2 ? c.lsfgModel4 : s == 3 && c.lsfgFlowScale > 0.35F;
+        return s == 1 ? c.lsfgFlowScale > 0.5F : s == 2 ? c.lsfgFlowScale > 0.35F : s == 3 && c.lsfgModel4;
     };
     // GPU time of a step's heavier setting over its lighter one (host test, 1280x720)
-    auto heavier = [](int s) { return s == 1 ? 1.7 : s == 2 ? 2.1 : 1.5; };
-    if (gpuMsEma_ > budgetMs) {
+    auto heavier = [](int s) { return s == 1 ? 1.7 : s == 2 ? 1.5 : 2.1; };
+    if (gpuMsEma_ > budgetMs || lsfgBehindRate_ > 0.1) {
         lsfgUnderSince_ = {};
         int next = lsfgStep_ + 1;
         while (next <= 3 && !matters(next))
@@ -1689,7 +1700,7 @@ void Engine::lsfgBudget() {
     for (int s = prev + 1; s <= lsfgStep_; s++)
         if (matters(s))
             predicted *= heavier(s);
-    if (predicted > budgetMs * 0.8) {
+    if (predicted > budgetMs * 0.8 || lsfgBehindRate_ > 0.02) {
         lsfgUnderSince_ = {};
         return;
     }
@@ -1700,12 +1711,13 @@ void Engine::lsfgBudget() {
 }
 
 void Engine::setLsfgStep(int step, double budgetMs) {
-    LOGI("LSFG budget: step %d -> %d (LSFG GPU %.1f ms, budget %.1f ms at %.0f fps)", lsfgStep_, step, gpuMsEma_,
-         budgetMs, 1e9 / intervalNs_);
+    LOGI("LSFG budget: step %d -> %d (LSFG GPU %.1f ms, budget %.1f ms at %.0f fps, behind %.0f %%)", lsfgStep_,
+         step, gpuMsEma_, budgetMs, 1e9 / intervalNs_, lsfgBehindRate_ * 100);
     lsfgStepWasUp_ = step < lsfgStep_;
     lsfgStep_ = step;
     lsfgStepAt_ = Clock::now();
     lsfgOverSince_ = lsfgUnderSince_ = {};
+    lsfgBehindRate_ = 0;
     updateEffective();
 }
 
