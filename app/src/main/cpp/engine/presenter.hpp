@@ -28,6 +28,8 @@ public:
         float flowH = 1.0F;
         uint32_t contentW = 1;
         uint32_t contentH = 1;
+        int flowIdx = -1;        ///< GSR 2: Upscaler::setMotion field of this frame (-1: none)
+        float motionStep = 0.0F; ///< GSR 2: share of that field's motion this frame covers
     };
 
     explicit Presenter(const VkCtx& ctx) : ctx_(ctx) {}
@@ -50,6 +52,10 @@ public:
     void setUpscale(int mode, int aa, float sharpness);
     /// upscaler mode the last presented frame went through (0: none)
     [[nodiscard]] int lastFrameUpscaled() const { return lastUpscaled_; }
+    /// GSR 2 motion source (see Upscaler::setMotion)
+    void setMotion(VkImageView flow0, VkImageView flow1, uint32_t w, uint32_t h) {
+        upscaler_.setMotion(flow0, flow1, w, h);
+    }
 
     /// acquire, draw and present one frame
     VkResult present(const Draw& draw);

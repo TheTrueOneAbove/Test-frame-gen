@@ -108,7 +108,7 @@ JNI_FN(void, nativeSetConfig)(JNIEnv*, jclass, jlong h, jint backend, jint multi
     c.bypass = bypass == JNI_TRUE;
     c.processor = static_cast<fg::Processor>(std::clamp<jint>(processor, 0, 3));
     c.protectGame = protectGame == JNI_TRUE;
-    c.upscaler = std::clamp<jint>(upscaler, 0, 3);
+    c.upscaler = std::clamp<jint>(upscaler, 0, 4);
     c.aa = std::clamp<jint>(aa, 0, 2);
     c.sharpness = std::clamp(sharpness, 0.0F, 1.0F);
     E(h)->setConfig(c);

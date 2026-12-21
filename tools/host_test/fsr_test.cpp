@@ -87,7 +87,8 @@ void scene(float x, float y, float rgb[3]) {
     }
 }
 
-std::vector<uint8_t> render(uint32_t w, uint32_t h) {
+// ox: scene shift in output pixels (a pan)
+std::vector<uint8_t> render(uint32_t w, uint32_t h, float ox = 0.0F) {
     constexpr int SS = 4;
     std::vector<uint8_t> img(size_t(w) * h * 4);
     const float sx = float(OW) / float(w), sy = float(OH) / float(h);
@@ -97,7 +98,7 @@ std::vector<uint8_t> render(uint32_t w, uint32_t h) {
             for (int j = 0; j < SS; j++)
                 for (int i = 0; i < SS; i++) {
                     float c[3];
-                    scene((float(x) + (float(i) + 0.5F) / SS) * sx, (float(y) + (float(j) + 0.5F) / SS) * sy, c);
+                    scene((float(x) + (float(i) + 0.5F) / SS) * sx + ox, (float(y) + (float(j) + 0.5F) / SS) * sy, c);
                     for (int k = 0; k < 3; k++) acc[k] += c[k];
                 }
             for (int k = 0; k < 3; k++)
@@ -262,7 +263,7 @@ int main() {
         // Draws like Presenter::present into a tw x th "swapchain" image.
         // mode 0: bilinear blit, 1: FSR, 2: FSR on a generated (warped) frame
         auto draw = [&](int up, float sharp, int transform, uint32_t tw, uint32_t th, bool warp = false,
-                        int aa = 0) {
+                        int aa = 0, int flowIdx = -1, float step = 0.0F) {
             GpuImage target;
             if (!target.create(ctx, tw, th, VK_FORMAT_R8G8B8A8_UNORM,
                                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, err))
@@ -291,13 +292,13 @@ int main() {
             const uint32_t outW = uint32_t(std::lround(pc.rect[2] * lw));
             const uint32_t outH = uint32_t(std::lround(pc.rect[3] * lh));
             const bool pre = up != 0 || aa != 0 || warp;
-            if (pre && !fsr.prepare(cs.w, cs.h, up ? outW : 0, up ? outH : 0, warp, aa, err)) {
+            if (pre && !fsr.prepare(cs.w, cs.h, up ? outW : 0, up ? outH : 0, warp, aa, up, err)) {
                 std::fprintf(stderr, "fsr prepare: %s\n", err.c_str());
                 std::abort();
             }
             host.submit([&](VkCommandBuffer cmd) {
                 VkDescriptorSet shown = blitSet;
-                if (pre) shown = fsr.recordPre(cmd, warp ? warpSet : blitSet, warp, pc, up, aa);
+                if (pre) shown = fsr.recordPre(cmd, warp ? warpSet : blitSet, warp, pc, up, aa, flowIdx, step);
                 const VkClearValue clear{};
                 const VkRenderPassBeginInfo rbi{.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
                                                 .renderPass = rp, .framebuffer = fb,
@@ -347,13 +348,70 @@ int main() {
         if (!(sF > sE && sE > sB)) { std::printf("FAIL: sharpness order\n"); ok = false; }
 
         // other spatial upscalers, each with RCAS 0.8 like the app
-        const char* upNames[] = {"", "FSR 1", "Snapdragon GSR", "Lanczos"};
+        const char* upNames[] = {"", "FSR 1", "SGSR", "Lanczos", "GSR 2"};
         for (int m = 2; m <= 3; m++) {
             const auto o = draw(m, 0.8F, 0, OW, OH);
             const double p = psnr(o, gt, OW, OH, 4), sh = sharpness(o, OW, OH);
             std::printf("%s+RCAS: PSNR %.2f dB, sharpness %.2f\n", upNames[m], p, sh);
             if (!(p > pB)) { std::printf("FAIL: %s not better than bilinear\n", upNames[m]); ok = false; }
             if (!(sh > sB)) { std::printf("FAIL: %s not sharper than bilinear\n", upNames[m]); ok = false; }
+        }
+
+        // GSR 2: a 12-frame sub-pixel pan with its exact motion; the history gathers the
+        // sub-pixel detail a single low-res frame lacks
+        {
+            const float dx = 0.37F * float(OW) / float(cs.w); // output pixels per frame
+            GpuImage pan;
+            if (!pan.create(ctx, 64, 36, VK_FORMAT_R16G16B16A16_SFLOAT,
+                            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, err))
+                std::abort();
+            host.submit([&](VkCommandBuffer cmd) {
+                imageBarrier(cmd, pan.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                             VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_ACCESS_TRANSFER_WRITE_BIT);
+                // content moves left by dx: previous -> current displacement -dx, in flow texels
+                VkClearColorValue mv{};
+                mv.float32[0] = -dx * 64.0F / float(OW);
+                const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+                vkCmdClearColorImage(cmd, pan.image, VK_IMAGE_LAYOUT_GENERAL, &mv, 1, &range);
+                memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+            });
+            fsr.setMotion(pan.view, pan.view, 64, 36);
+            // one mode per sequence: the presenter never mixes modes, and a non-GSR draw resets its history
+            auto run = [&](int mode, double& p0, double& pLast, double& flick) {
+                fsr.resetHistory();
+                std::vector<uint8_t> prev, prevT;
+                for (int k = 0; k < 12; k++) {
+                    host.upload(render(cs.w, cs.h, float(k) * dx), src);
+                    const auto g = mode == 4 ? draw(4, 0.8F, 0, OW, OH, false, 0, 0, 1.0F)
+                                             : draw(mode, 0.8F, 0, OW, OH);
+                    const auto t = render(OW, OH, float(k) * dx);
+                    if (k == 0) p0 = psnr(g, t, OW, OH, 4);
+                    if (k == 11) pLast = psnr(g, t, OW, OH, 4);
+                    if (k >= 6) {
+                        // flicker: frame-to-frame change beyond what the true image did (mean abs, 0..255)
+                        double e = 0;
+                        for (size_t i = 0; i < g.size(); i++)
+                            if (i % 4 != 3)
+                                e += std::abs(std::abs(int(g[i]) - int(prev[i])) - std::abs(int(t[i]) - int(prevT[i])));
+                        flick += e / double(g.size() / 4 * 3) / 6.0;
+                    }
+                    prev = g; prevT = t;
+                }
+            };
+            double pG0 = 0, pG = 0, pS0 = 0, pS = 0, flG = 0, flS = 0;
+            run(4, pG0, pG, flG);
+            run(2, pS0, pS, flS);
+            std::printf("GSR 2 pan: PSNR reset frame %.2f dB, frame 12 %.2f dB (SGSR %.2f dB); "
+                        "flicker %.3f (SGSR %.3f)\n", pG0, pG, pS, flG, flS);
+            if (!(pG0 > pB - 1.0)) { std::printf("FAIL: GSR 2 reset frame\n"); ok = false; }
+            // no jitter in captured frames: GSR 2 gains on 2x pans and must not fall far behind SGSR elsewhere
+            if (!(pG > pS - 1.0)) { std::printf("FAIL: GSR 2 well below SGSR on the pan\n"); ok = false; }
+            if (!(flG < flS * 1.05)) { std::printf("FAIL: GSR 2 flickers more than SGSR\n"); ok = false; }
+            fsr.setMotion(VK_NULL_HANDLE, VK_NULL_HANDLE, 0, 0);
+            pan.destroy(ctx.device);
+            host.upload(low, src);
         }
 
         // AA without upscaling (1:1 output) and before FSR

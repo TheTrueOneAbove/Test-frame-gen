@@ -56,7 +56,7 @@ struct Config {
     bool bypass = false;           ///< show real frames only
     Processor processor = Processor::Gpu; ///< applied when the capture surface is created
     bool protectGame = true;       ///< back off automatically when the game loses frames
-    int32_t upscaler = 0;          ///< 0 bilinear, 1 FSR 1, 2 SGSR 1, 3 Lanczos (frames smaller than the screen)
+    int32_t upscaler = 0;          ///< 0 bilinear, 1 FSR 1, 2 SGSR 1, 3 Lanczos, 4 GSR 2 (frames smaller than the screen)
     int32_t aa = 0;                ///< 0 off, 1 FXAA, 2 TAA (at source resolution)
     float sharpness = 0.8F;        ///< RCAS sharpness 0 .. 1 after upscaling
 };
@@ -223,6 +223,10 @@ private:
     HybridState hybrid_;
     ZeroFgState zerofg_;
     GhostState ghost_;
+    /// GSR 2 motion for backends without a flow field of their own (LSFG, ZeroFG, Ghost)
+    std::unique_ptr<FlowInterp> gsrFlow_;
+    bool gsrFlowInit_ = false;
+    bool gsrFlowWarned_ = false;
     std::vector<Presenter::Draw> draws_; ///< reused every frame
 
     // processor (fixed for a capture session; chosen in createInput)

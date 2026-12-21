@@ -40,7 +40,7 @@ public class DexFsrTest {
         p.applyPreset(Prefs.PRESET_DEX);
         assertEquals(Prefs.PRESET_DEX, p.preset());
         assertEquals(67, p.renderScalePercent());
-        assertEquals(2, p.upscaler()); // Snapdragon GSR;
+        assertEquals(2, p.upscaler()); // SGSR
         assertEquals(0.8f, p.sharpness(), 1e-6);
         assertEquals(2, p.multiplier());
         assertEquals(60, p.lsfgFlowPercent());

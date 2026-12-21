@@ -498,6 +498,9 @@ void Engine::destroyBackends() {
     }
     zerofg_ = ZeroFgState{};
     ghost_ = GhostState{}; // GhostFrame frees its own images
+    if (presenter_) // the upscaler samples these flow fields
+        presenter_->setMotion(VK_NULL_HANDLE, VK_NULL_HANDLE, 0, 0);
+    gsrFlow_.reset();
     if (setPool_ != VK_NULL_HANDLE)
         vkResetDescriptorPool(ctx_.device, setPool_, 0);
     activeBackend_ = 0;
@@ -980,6 +983,41 @@ void Engine::processFrame() {
         }
     }
 
+    // GSR 2 reprojects its history with motion: the built-in and CPU + GPU generators
+    // have a flow field already, the others get a small one of their own (1/4 scale)
+    const bool gsr = cfg.upscaler == 4;
+    const bool ownFlow = gsr && !builtin && !hybrid;
+    if (ownFlow && (!gsrFlow_ || gsrFlow_->width() != backendW_ || gsrFlow_->height() != backendH_)) {
+        presenter_->setMotion(VK_NULL_HANDLE, VK_NULL_HANDLE, 0, 0);
+        gsrFlow_.reset();
+        auto f = std::make_unique<FlowInterp>();
+        std::string ferr;
+        if (f->init(ctx_, cache_, backendW_, backendH_, 0.25F, ferr)) {
+            gsrFlow_ = std::move(f);
+            gsrFlowInit_ = false;
+        } else if (!gsrFlowWarned_) {
+            LOGW("GSR 2 motion off: %s", ferr.c_str());
+            gsrFlowWarned_ = true;
+        }
+    } else if (!ownFlow && gsrFlow_) {
+        presenter_->setMotion(VK_NULL_HANDLE, VK_NULL_HANDLE, 0, 0);
+        gsrFlow_.reset();
+    }
+    if (gsr) {
+        if (builtin) {
+            const VkExtent2D fe = builtin_.interp->flowExtent();
+            presenter_->setMotion(builtin_.interp->finalFlow(0).view, builtin_.interp->finalFlow(1).view,
+                                  fe.width, fe.height);
+        } else if (hybrid) {
+            presenter_->setMotion(hybrid_.flow[0].view, hybrid_.flow[1].view, hybrid_.flow[0].width,
+                                  hybrid_.flow[0].height);
+        } else if (gsrFlow_) {
+            const VkExtent2D fe = gsrFlow_->flowExtent();
+            presenter_->setMotion(gsrFlow_->finalFlow(0).view, gsrFlow_->finalFlow(1).view, fe.width,
+                                  fe.height);
+        }
+    }
+
     VkCommandBuffer cmd = slot.cmd;
     const VkCommandBufferBeginInfo bi{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                       .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
@@ -1017,6 +1055,10 @@ void Engine::processFrame() {
         }
         zerofg_.initRecorded = true;
     }
+    if (gsrFlow_ && !gsrFlowInit_) {
+        gsrFlow_->recordInit(cmd);
+        gsrFlowInit_ = true;
+    }
     if (ghost && !ghost_.initRecorded) {
         ghost_.gen->recordInit(cmd);
         ghost_.initRecorded = true;
@@ -1037,24 +1079,28 @@ void Engine::processFrame() {
     imageBarrier(cmd, src->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                  VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
                  VK_ACCESS_TRANSFER_READ_BIT, VK_QUEUE_FAMILY_FOREIGN_EXT, ctx_.family);
-    if (rgba) {
-        const VkImageCopy region{
-            .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-            .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-            .extent = {src->width, src->height, 1},
-        };
-        vkCmdCopyImage(cmd, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
-                       VK_IMAGE_LAYOUT_GENERAL, 1, &region);
-    } else {
-        // other channel orders (e.g. BGRA): convert with a blit
-        const VkImageBlit region{
-            .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-            .srcOffsets = {{0, 0, 0}, {static_cast<int32_t>(src->width), static_cast<int32_t>(src->height), 1}},
-            .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-            .dstOffsets = {{0, 0, 0}, {static_cast<int32_t>(src->width), static_cast<int32_t>(src->height), 1}},
-        };
-        vkCmdBlitImage(cmd, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
-                       VK_IMAGE_LAYOUT_GENERAL, 1, &region, VK_FILTER_NEAREST);
+    for (VkImage to : {dst, gsrFlow_ ? gsrFlow_->history(cur).image : VK_NULL_HANDLE}) {
+        if (to == VK_NULL_HANDLE)
+            continue;
+        if (rgba) {
+            const VkImageCopy region{
+                .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                .extent = {src->width, src->height, 1},
+            };
+            vkCmdCopyImage(cmd, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to,
+                           VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+        } else {
+            // other channel orders (e.g. BGRA): convert with a blit
+            const VkImageBlit region{
+                .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                .srcOffsets = {{0, 0, 0}, {static_cast<int32_t>(src->width), static_cast<int32_t>(src->height), 1}},
+                .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                .dstOffsets = {{0, 0, 0}, {static_cast<int32_t>(src->width), static_cast<int32_t>(src->height), 1}},
+            };
+            vkCmdBlitImage(cmd, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to,
+                           VK_IMAGE_LAYOUT_GENERAL, 1, &region, VK_FILTER_NEAREST);
+        }
     }
     if (hybridFlow) {
         const cpu::Field& f = motion_.field();
@@ -1070,6 +1116,8 @@ void Engine::processFrame() {
                   VK_ACCESS_SHADER_READ_BIT);
     if (builtin)
         builtin_.interp->recordAnalysis(cmd, cur, frameIndex_ > 0);
+    if (gsrFlow_)
+        gsrFlow_->recordAnalysis(cmd, cur, frameIndex_ > 0);
     int ghostFrames = 0;
     if (ghost) {
         const bool gen = !cfg.bypass && frameIndex_ >= 1;
@@ -1246,6 +1294,13 @@ void Engine::processFrame() {
     if (extrap) // the real frame goes out at once, the predicted ones after it: no frame is held back
         for (int k = 0; k < ghostFrames; k++)
             draws.push_back({.warp = false, .set = ghost_.outSets[slotIndex][k], .contentW = w, .contentH = h});
+    if (gsr) { // every presented frame moves 1/n of the way from the last real frame to this one
+        const int flowIdx = (builtin || gsrFlow_ || (hybrid && hybridFlow)) ? cur : -1;
+        for (Presenter::Draw& d : draws) {
+            d.flowIdx = flowIdx;
+            d.motionStep = 1.0F / static_cast<float>(draws.size());
+        }
+    }
     frameIndex_++;
 
     {

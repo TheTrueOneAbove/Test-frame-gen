@@ -853,8 +853,10 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         LinearLayout up = ui.section(p, "Upscaling");
         ui.segmented(up, "Upscaler", Prefs.UPSCALERS, prefs.upscaler(), v -> setInt("upscaler", v));
         ui.paragraph(up, "For frames captured below your screen resolution. FSR 1: AMD's edge-adaptive "
-                + "upscaler. Snapdragon GSR: Qualcomm's Game Super Resolution 1, the sharpest here and the cheapest on Adreno. Lanczos: "
-                + "classic sharp filter. Works on GPU and CPU + GPU processors.");
+                + "upscaler. SGSR: Qualcomm's Game Super Resolution 1, sharp and the cheapest on Adreno. Lanczos: "
+                + "classic sharp filter. GSR 2: Qualcomm's temporal upscaler, fed by our own motion "
+                + "estimate; builds extra detail over several frames on slow scenes but costs more GPU "
+                + "and can ghost on fast motion. Works on GPU and CPU + GPU processors.");
         ui.segmented(up, "Anti-aliasing", Prefs.AA_MODES, prefs.aa(), v -> setInt("aa", v));
         ui.paragraph(up, "Smooths jagged edges before upscaling. FXAA is cheap. TAA also calms shimmer on "
                 + "slow scenes, but without the game's motion data it can soften fast motion.");
@@ -867,9 +869,9 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         ui.footnote(p, "Pair an upscaler with a lower Resolution: in Shizuku mode the game then renders "
                 + "fewer pixels and the upscaler rebuilds the detail for the screen. In overlay mode the game "
                 + "still renders at full resolution, so there an upscaler only costs detail: keep Resolution "
-                + "at 100%. The overlay names the upscaler while it runs. FSR 2/3/4, Snapdragon GSR 2, "
-                + "DLSS and XeSS need the game's own motion vectors and depth, which a captured frame "
-                + "doesn't have, so only spatial upscalers can work here.");
+                + "at 100%. The overlay names the upscaler while it runs. FSR 2/3/4, DLSS and XeSS need the "
+                + "game's own motion vectors and depth, which a captured frame doesn't have. GSR 2 here "
+                + "uses an estimate of the motion instead, with no depth.");
 
         LinearLayout lsfg = ui.section(p, "LSFG");
         ui.slider(lsfg, "Flow scale", "Resolution of the motion estimation. Lower is faster.", 25, 100, 5,
