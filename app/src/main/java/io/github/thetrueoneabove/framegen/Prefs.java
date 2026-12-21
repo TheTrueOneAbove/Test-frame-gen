@@ -117,8 +117,8 @@ public final class Prefs {
         "50% resolution + FSR, flow 35%, 2x - coolest and longest battery",
         "For shaders and other GPU-bound games: LSFG + CPU processor, 70% resolution + FSR, 2x",
         "Flat games in a Quest panel: full panel resolution, LSFG performance, flow 50%, 2x",
-        "8 Elite+ phone with a RedMagic-style active cooler on a 1080p 120 Hz DeX monitor: the game "
-            + "renders at 720p (67%), FSR brings it to 1080p, LSFG performance 2x towards 120 fps"};
+        "8 Elite+ phone on a 1080p 120 Hz DeX monitor (a phone cooler is recommended): the game "
+            + "renders at 720p (67%), SGSR brings it to 1080p, LSFG performance 2x towards 120 fps"};
 
     /** Presets offered on this device type (the phone chip presets make no sense on Quest). */
     public static boolean presetVisible(int preset) {
