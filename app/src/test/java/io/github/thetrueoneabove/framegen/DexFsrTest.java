@@ -72,6 +72,14 @@ public class DexFsrTest {
     }
 
     @Test
+    public void chipNames() {
+        assertEquals("8 Elite", DeviceCard.marketing("SM8750-AC")[1]);
+        assertEquals("8 Elite Gen 5", DeviceCard.marketing("SM8850")[1]);
+        assertEquals("Exynos", DeviceCard.marketing("s5e9945")[0]);
+        assertEquals(null, DeviceCard.marketing("SM0000"));
+    }
+
+    @Test
     public void hudShowsFsr() {
         float[] s = {60, 120, 1.2f, 1, 2, 1280, 720, 2.5f, 0, 1};
         assertTrue(Hud.format(s, "ok"), Hud.format(s, "ok").contains("1280x720 FSR 1"));
