@@ -32,8 +32,9 @@
 
             <EditText
                 android:id="@+id/search"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="match_parent"
+                android:layout_weight="1"
                 android:layout_marginStart="10dp"
                 android:background="@null"
                 android:hint="@string/search_hint"
@@ -44,6 +45,17 @@
                 android:textColor="@color/fg_text"
                 android:textColorHint="@color/fg_text_3"
                 android:textSize="18sp" />
+
+            <ImageView
+                android:id="@+id/search_clear"
+                android:layout_width="56dp"
+                android:layout_height="match_parent"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/search_clear"
+                android:scaleType="center"
+                android:src="@drawable/ic_close"
+                android:visibility="gone"
+                app:tint="@color/fg_text_2" />
         </LinearLayout>
 
         <FrameLayout

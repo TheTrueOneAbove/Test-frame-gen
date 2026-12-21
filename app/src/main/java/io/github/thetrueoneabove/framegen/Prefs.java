@@ -5,6 +5,13 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
 /** Persistent user settings. */
 public final class Prefs {
     public static final int MODE_PROJECTION = 0;
@@ -142,7 +149,7 @@ public final class Prefs {
         return processor != NativeEngine.PROCESSOR_CPU && vulkan;
     }
 
-    /** Set once by the app; true in unit tests. */
+    /** Set once by the app. */
     static boolean vulkan = true;
 
     public static String deviceName() {
@@ -195,14 +202,75 @@ public final class Prefs {
         sp.edit().putInt("preset", -1).apply();
     }
 
-    public void setTarget(String pkg, String activity, String label) {
-        setTarget(pkg, activity, label, false);
+    /** Settings each game keeps for itself. Pre-rotation, overlay and appearance belong to the phone. */
+    private static final String[] GAME_KEYS = {"preset", "mode", "backend", "multiplier", "lsfgFlow", "lsfgPerf",
+        "lsfg4", "fp16", "builtinQuality", "renderScale", "adaptive", "upscaler", "aa", "sharpness", "processor",
+        "protectGame", "vsync", "orientation", "restartApp", "mouseAsTouch"};
+
+    /** Remember the settings of each game and bring them back when it is picked again. */
+    public boolean perGame() { return sp.getBoolean("perGame", true); }
+
+    private String gameSettings() {
+        JSONObject o = new JSONObject();
+        try {
+            for (String k : GAME_KEYS) if (sp.contains(k)) o.put(k, sp.getAll().get(k));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e); // only for NaN and infinite numbers, never stored here
+        }
+        return o.toString();
     }
 
-    /** @param vr immersive VR game (FrameGen VR: launched with VR Boost, not frame generation) */
-    public void setTarget(String pkg, String activity, String label, boolean vr) {
+    /** @return true when this changed any setting */
+    private boolean switchGameSettings(String from, String to) {
+        if (!perGame() || from.isEmpty() || from.equals(to)) return false;
+        String now = gameSettings();
+        String saved = sp.getString("game:" + to, null);
+        SharedPreferences.Editor e = sp.edit().putString("game:" + from, now);
+        boolean changed = saved != null && !saved.equals(now);
+        if (changed) {
+            try {
+                JSONObject o = new JSONObject(saved);
+                for (String k : GAME_KEYS) {
+                    Object v = o.opt(k);
+                    if (v instanceof Integer) e.putInt(k, (Integer) v);
+                    else if (v instanceof Boolean) e.putBoolean(k, (Boolean) v);
+                    else e.remove(k); // was at its default
+                }
+            } catch (JSONException ex) {
+                AppLog.w("app", "saved settings of " + to + " are unreadable", ex);
+                changed = false;
+            }
+        }
+        e.apply();
+        return changed;
+    }
+
+    /** Most recently launched packages, newest first. */
+    public List<String> recents() {
+        String s = sp.getString("recents", "");
+        return s.isEmpty() ? new ArrayList<>() : new ArrayList<>(Arrays.asList(s.split("\n")));
+    }
+
+    public void addRecent(String pkg) {
+        List<String> r = recents();
+        r.remove(pkg);
+        r.add(0, pkg);
+        sp.edit().putString("recents", String.join("\n", r.subList(0, Math.min(r.size(), 8)))).apply();
+    }
+
+    public boolean setTarget(String pkg, String activity, String label) {
+        return setTarget(pkg, activity, label, false);
+    }
+
+    /**
+     * @param vr immersive VR game (FrameGen VR: launched with VR Boost, not frame generation)
+     * @return true when the game brought its own saved settings back
+     */
+    public boolean setTarget(String pkg, String activity, String label, boolean vr) {
+        boolean restored = switchGameSettings(targetPackage(), pkg);
         sp.edit().putString("targetPackage", pkg).putString("targetActivity", activity)
                 .putString("targetLabel", label).putBoolean("targetVr", vr).apply();
+        return restored;
     }
 
     public boolean targetVr() { return BuildConfig.QUEST && sp.getBoolean("targetVr", false); }

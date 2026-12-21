@@ -133,6 +133,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private UiKit.Row a11yRow, overlayRow, notifRow, shizukuRow;
 
     // tuning page
+    private MaterialSwitch hudSwitch;
     private final List<View> presetRows = new ArrayList<>();
     private final List<Integer> presetIds = new ArrayList<>();
 
@@ -317,6 +318,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     protected void onResume() {
         super.onResume();
         background.start();
+        if (hudSwitch != null) hudSwitch.setChecked(prefs.showHud()); // may have been toggled in game
         refresh();
     }
 
@@ -664,20 +666,21 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             if (glm.getSpanCount() != span) glm.setSpanCount(span);
         });
         adapter = new AppLibrary.Adapter(app -> {
-            prefs.setTarget(app.pkg, app.activity, app.label, app.vr);
-            showSelection();
-            refresh();
+            pickTarget(app);
         });
         adapter.setSelected(prefs.targetPackage());
         grid.setAdapter(adapter);
 
         EditText search = page.findViewById(R.id.search);
+        View clear = page.findViewById(R.id.search_clear);
+        clear.setOnClickListener(v -> search.setText(""));
         search.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
 
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
+                clear.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
                 adapter.setQuery(s.toString());
                 updateLibraryCount();
             }
@@ -699,7 +702,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     private void onAppsLoaded() {
         boolean firstFill = adapter.getItemCount() == 0;
-        adapter.setApps(apps);
+        adapter.setApps(recentFirst());
         RecyclerView grid = libraryCount == null ? null
                 : ((View) libraryCount.getParent()).findViewById(R.id.app_grid);
         if (firstFill && grid != null && !Glass.reduceMotion()) {
@@ -734,7 +737,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             libraryEmpty.setText(games ? "No VR games found." : "No flat apps match your search.");
             return;
         }
-        libraryCount.setText(n + (games ? (n == 1 ? " game" : " games") : (n == 1 ? " app" : " apps")));
+        libraryCount.setText(n + (games ? (n == 1 ? " game" : " games") : (n == 1 ? " app" : " apps"))
+                + (prefs.recents().isEmpty() ? "" : " · recently played first"));
         libraryEmpty.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
         libraryEmpty.setText(games ? "No games found.\nShow all apps to pick any app."
                 : "No apps match your search.");
@@ -763,6 +767,11 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         updatePresetRows();
         ui.footnote(p, "This device: " + Prefs.deviceName() + ". Changing any setting below switches to a "
                 + "custom configuration.");
+
+        LinearLayout per = ui.section(p, "Per game");
+        ui.toggle(per, "Remember settings per game", "Each game keeps its own mode and tuning, and gets them back "
+                + "when you pick it. A game you haven't tuned yet starts from the current settings",
+                prefs.perGame(), v -> prefs.putBool("perGame", v));
 
         LinearLayout dev = ui.section(p, "This device");
         deviceCard = new DeviceCard(this, ui, prefs::processor);
@@ -852,7 +861,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         rowOf(panOnly[0], gen).setVisibility(shownGen == NativeEngine.BACKEND_GHOST ? View.VISIBLE : View.GONE);
         ui.toggle(gen, "Adaptive pacing", "Never queue more frames than the display can show. Cost: none; it can save GPU work",
                 prefs.adaptive(), v -> setBool("adaptive", v));
-        ui.toggle(gen, "Performance overlay", "Frame rate, generator and GPU time on screen. Cost: GPU tiny (one small overlay draw), CPU tiny",
+        hudSwitch = ui.toggle(gen, "Performance overlay", "Frame rate, generator and GPU time on screen. "
+                + "The notification and the in-game menu can hide it too. Cost: GPU tiny (one small overlay draw), CPU tiny",
                 prefs.showHud(), v -> setBool("hud", v));
         ui.toggle(gen, "Performance graph", "Last minute of fps and battery temperature under the overlay. "
                 + "Needs the performance overlay. Cost: GPU tiny, CPU tiny (one temperature read per second)", prefs.showGraph(), v -> setBool("hudGraph", v));
@@ -1607,6 +1617,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         }
         VrProfile prof = vrBoost().profile(app.pkg);
         snack("Starting " + app.label + " · " + prof.summary());
+        markPlayed();
         VrBoost.applyAndLaunch(this, app, prof, err -> {
             if (err != null) snack(err);
         });
@@ -1812,10 +1823,38 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     @Override
     public void selectApp(AppLibrary.App app) {
-        prefs.setTarget(app.pkg, app.activity, app.label, app.vr);
         if (adapter != null) adapter.setSelected(app.pkg);
+        pickTarget(app);
+    }
+
+    private void pickTarget(AppLibrary.App app) {
+        boolean restored = prefs.setTarget(app.pkg, app.activity, app.label, app.vr);
+        if (restored) {
+            // not pushed: a session still running belongs to the previous game
+            rebuildTuning();
+            syncLaunchPanel();
+            snack("Your settings for " + app.label + " are back");
+        }
         showSelection();
         refresh();
+    }
+
+    /** Moves the launched game to the front of the library. */
+    private void markPlayed() {
+        prefs.addRecent(prefs.targetPackage());
+        if (adapter == null || apps == null) return;
+        adapter.setApps(recentFirst());
+        updateLibraryCount();
+    }
+
+    private List<AppLibrary.App> recentFirst() {
+        List<String> recents = prefs.recents();
+        List<AppLibrary.App> sorted = new ArrayList<>(apps);
+        sorted.sort(java.util.Comparator.comparingInt(a -> {
+            int i = recents.indexOf(a.pkg);
+            return i < 0 ? Integer.MAX_VALUE : i;
+        }));
+        return sorted;
     }
 
     @Override
@@ -1883,6 +1922,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 snackWithSetup("Shizuku isn't ready");
                 return;
             }
+            markPlayed();
             startActivity(new Intent(this, VirtualDisplayActivity.class), sessionLaunchOptions());
             return;
         }
@@ -1919,6 +1959,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                     .setAction(CaptureService.ACTION_START)
                     .putExtra(CaptureService.EXTRA_RESULT_CODE, resultCode)
                     .putExtra(CaptureService.EXTRA_RESULT_DATA, data));
+            markPlayed();
             // bring the chosen game to the front once capture is up
             handler.postDelayed(this::openTargetApp, 700);
             handler.postDelayed(this::refresh, 500);

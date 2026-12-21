@@ -74,7 +74,9 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
     /** Pushes changed settings into the running session. */
     static void applyLive() {
         VirtualDisplayActivity a = active.get();
-        if (a != null && a.engine != null) a.engine.applySettings(a.prefs, a.bypass);
+        if (a == null || a.engine == null) return;
+        a.engine.applySettings(a.prefs, a.bypass);
+        if (a.launched && a.hud != null) a.hud.apply(a.prefs);
     }
 
     /** Ends the running session (the game returns to the main screen). */
@@ -198,15 +200,13 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
             root.addView(menu, mlp);
         }
 
-        if (prefs.showHud()) {
-            TextView text = new TextView(this);
-            FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP | Gravity.START);
-            hlp.setMargins((int) (8 * density), (int) (8 * density), 0, 0);
-            root.addView(text, hlp);
-            hud = new Hud(text, engine);
-        }
+        TextView text = new TextView(this);
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        hlp.setMargins((int) (8 * density), (int) (8 * density), 0, 0);
+        root.addView(text, hlp);
+        hud = new Hud(text, engine);
         setContentView(root);
         hideSystemBars();
 
@@ -268,11 +268,12 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
     private void showMenu(View anchor) {
         PopupMenu pm = new PopupMenu(this, anchor);
         pm.getMenu().add(0, 1, 0, bypass ? "Resume frame generation" : "Pause frame generation");
-        pm.getMenu().add(0, 2, 1, "Back (to game)");
-        pm.getMenu().add(0, 3, 2, "Stop and return game to the screen");
+        pm.getMenu().add(0, 5, 1, prefs.showHud() ? "Hide stats" : "Show stats");
+        pm.getMenu().add(0, 2, 2, "Back (to game)");
+        pm.getMenu().add(0, 3, 3, "Stop and return game to the screen");
         Display own = getDisplay();
         if (own != null && own.getDisplayId() != Display.DEFAULT_DISPLAY)
-            pm.getMenu().add(0, 4, 3, "Request the monitor's max refresh rate");
+            pm.getMenu().add(0, 4, 4, "Request the monitor's max refresh rate");
         pm.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
@@ -287,6 +288,10 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
                     return true;
                 case 4:
                     requestMaxRefresh();
+                    return true;
+                case 5:
+                    prefs.putBool("hud", !prefs.showHud());
+                    if (launched && hud != null) hud.apply(prefs);
                     return true;
                 default:
                     return false;
@@ -470,7 +475,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
             }
             engine.setOutput(holder.getSurface(), refreshRate);
             engine.start();
-            if (hud != null) hud.start();
+            if (hud != null) hud.apply(prefs);
             String component = prefs.targetPackage() + "/" + prefs.targetActivity();
             String err = s.launchApp(displayId, component, prefs.restartApp());
             if (err != null) {
