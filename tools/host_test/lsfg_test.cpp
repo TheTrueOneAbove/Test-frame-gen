@@ -338,6 +338,11 @@ int main(int argc, char** argv) {
             }
         }
         std::printf("[%s] pipelines built in %.0f ms (%s)\n", perf ? "performance" : "quality", buildMs, inst->usesFp16() ? "fp16" : "fp32");
+        if (inst->isLsfg4(lctx)) {
+            const auto t = inst->stageTimes(lctx); // the second-to-last batch: read when the last one was scheduled
+            std::printf("[%s] LSFG 4 GPU ms: pyramid %.2f features %.2f ui %.2f flow %.2f merge %.2f generate %.2f\n",
+                        name, t[0], t[1], t[2], t[3], t[4], t[5]);
+        }
         ok &= last > lastBlend + 2.0 && last > lastRepeat + 3.0;
         inst->closeContext(lctx);
         }

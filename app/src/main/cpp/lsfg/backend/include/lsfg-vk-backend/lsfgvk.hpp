@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -30,6 +31,9 @@ namespace lsfgvk::backend {
     class InstanceImpl;
 
     using Context = ContextImpl;
+
+    /// GPU ms per LSFG 4 stage (see Instance::stageTimes)
+    using StageTimes = std::array<float, 6>;
 
     /// map of DLL resource ids to their contents
     using ResourceMap = std::unordered_map<uint32_t, std::vector<uint8_t>>;
@@ -137,6 +141,9 @@ namespace lsfgvk::backend {
         [[nodiscard]] bool hasLsfg4() const;
         /// whether this context runs the LSFG 4 model
         [[nodiscard]] bool isLsfg4(const Context& context) const;
+        /// GPU ms of the last finished LSFG 4 batch: pyramid, features, UI mask, flow, 403, generation.
+        /// All zeros for LSFG 3.1, before the first batch, or without timestamp support.
+        [[nodiscard]] StageTimes stageTimes(const Context& context) const;
 
         Instance(const Instance&) = delete;
         Instance& operator=(const Instance&) = delete;

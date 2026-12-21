@@ -104,6 +104,16 @@ namespace {
             return { img.handle(), img.imageview() };
         }
         [[nodiscard]] bool isLsfg4() const override { return true; }
+        [[nodiscard]] StageTimes stageTimes() const override { return this->times; }
+
+        Lsfg4Context(const Lsfg4Context&) = delete;
+        Lsfg4Context& operator=(const Lsfg4Context&) = delete;
+        Lsfg4Context(Lsfg4Context&&) = delete;
+        Lsfg4Context& operator=(Lsfg4Context&&) = delete;
+        ~Lsfg4Context() override {
+            if (this->queries != VK_NULL_HANDLE) // closeContext waited for the device to go idle
+                this->vk.df().DestroyQueryPool(this->vk.dev(), this->queries, nullptr);
+        }
     private:
         struct Step {
             uint32_t id{};
@@ -130,6 +140,13 @@ namespace {
         lsvk::Fence fence;
         size_t fidx{0};
         bool submitted{false};
+
+        // one timestamp before the batch, one after each stage (pyramid, features, UI, flow, 403, generation)
+        static constexpr uint32_t kQueries = 7;
+        VkQueryPool queries{VK_NULL_HANDLE};
+        double tickNs{0};
+        StageTimes times{};
+        void readTimes();
 
         [[nodiscard]] const lsvk::Shader& shader(uint32_t id) const {
             return this->shaders.at(id - LSFG4_FIRST);
@@ -467,13 +484,48 @@ namespace {
             VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         init.end(vk);
         init.submit(vk); // wait for completion
+
+        // per-stage GPU timing, skipped where the queue has no timestamps
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties(vk.physdev(), &props);
+        if (props.limits.timestampComputeAndGraphics) {
+            const VkQueryPoolCreateInfo qi{ .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = kQueries };
+            if (vk.df().CreateQueryPool(vk.dev(), &qi, nullptr, &this->queries) != VK_SUCCESS)
+                this->queries = VK_NULL_HANDLE;
+            this->tickNs = props.limits.timestampPeriod;
+        }
+    }
+
+    void Lsfg4Context::readTimes() {
+        std::array<uint64_t, kQueries> t{};
+        if (this->vk.df().GetQueryPoolResults(this->vk.dev(), this->queries, 0, kQueries, sizeof(t), t.data(),
+                sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+            return;
+        for (size_t i = 0; i < this->times.size(); i++)
+            this->times.at(i) = static_cast<float>(static_cast<double>(t.at(i + 1) - t.at(i)) * this->tickNs / 1e6);
     }
 
     void Lsfg4Context::scheduleFrames() {
         // wait for the previous batch (its command buffers are re-recorded below)
         if (this->submitted && !this->fence.wait(this->vk, 2'000'000'000ULL)) // see Lsfg31Context::waitLast
             throw ls::error("Timeout waiting for LSFG 4 frame generation");
+        if (this->submitted && this->queries != VK_NULL_HANDLE)
+            this->readTimes();
         this->fence.reset(this->vk);
+
+        const auto stamp = [&](VkCommandBuffer cb, uint32_t q) {
+            if (this->queries != VK_NULL_HANDLE)
+                this->vk.df().CmdWriteTimestamp(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, this->queries, q);
+        };
+        // stage of a pre-pass shader: 0 pyramid, 1 features, 2 UI mask, 3 flow, 4 the 403 merge
+        const auto stage = [](uint32_t id) -> uint32_t {
+            if (id <= 402) return 0;
+            if (id == 403) return 4;
+            if (id >= 416 && id <= 421) return 1;
+            if (id >= 427 && id <= 431) return 2;
+            return 3;
+        };
 
         const auto cur = static_cast<size_t>(this->fidx & 1);
         const auto record = [&](VkCommandBuffer cb, const Step& step) {
@@ -497,8 +549,16 @@ namespace {
             VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-        for (const auto& step : this->steps)
+        if (this->queries != VK_NULL_HANDLE)
+            this->vk.df().CmdResetQueryPool(pre.handle(), this->queries, 0, kQueries);
+        stamp(pre.handle(), 0);
+        for (size_t i = 0; i < this->steps.size(); i++) {
+            const auto& step = this->steps.at(i);
             record(pre.handle(), step);
+            const bool end = i + 1 == this->steps.size() || stage(this->steps.at(i + 1).id) != stage(step.id);
+            if (end) // stages run in order, each once
+                stamp(pre.handle(), stage(step.id) + 1);
+        }
         pre.end(this->vk);
         pre.submit(this->vk, VK_NULL_HANDLE);
 
@@ -508,6 +568,8 @@ namespace {
             const bool last = i == this->generation.size() - 1;
             cmdbuf.begin(this->vk);
             record(cmdbuf.handle(), this->generation.at(i));
+            if (last)
+                stamp(cmdbuf.handle(), kQueries - 1);
             if (last) // make the outputs visible to whatever the host does next
                 memoryBarrier(this->vk, cmdbuf.handle(),
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,

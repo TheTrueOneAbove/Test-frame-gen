@@ -82,6 +82,11 @@ namespace {
             .GetPipelineCacheData = dpa<PFN_vkGetPipelineCacheData>(d, "vkGetPipelineCacheData"),
             .CreateComputePipelines = dpa<PFN_vkCreateComputePipelines>(d, "vkCreateComputePipelines"),
             .DestroyPipeline = dpa<PFN_vkDestroyPipeline>(d, "vkDestroyPipeline"),
+            .CreateQueryPool = dpa<PFN_vkCreateQueryPool>(d, "vkCreateQueryPool"),
+            .DestroyQueryPool = dpa<PFN_vkDestroyQueryPool>(d, "vkDestroyQueryPool"),
+            .CmdResetQueryPool = dpa<PFN_vkCmdResetQueryPool>(d, "vkCmdResetQueryPool"),
+            .CmdWriteTimestamp = dpa<PFN_vkCmdWriteTimestamp>(d, "vkCmdWriteTimestamp"),
+            .GetQueryPoolResults = dpa<PFN_vkGetQueryPoolResults>(d, "vkGetQueryPoolResults"),
         };
     }
 

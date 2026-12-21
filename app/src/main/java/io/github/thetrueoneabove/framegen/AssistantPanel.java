@@ -54,7 +54,7 @@ final class AssistantPanel implements AiSession.Listener {
         return t;
     });
     private static final String[] SUGGESTIONS = {
-        "Optimize FrameGen for my phone",
+        "Optimize Inbetween for my phone",
         "Why is my frame rate low?",
         "Which mode should I use, Shizuku or screen capture?",
         "What still needs to be set up?",
@@ -276,7 +276,7 @@ final class AssistantPanel implements AiSession.Listener {
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, ui.px(14), 0, ui.px(4));
         col.addView(title);
-        TextView body = ui.text("I can check your setup, explain settings and tune FrameGen for your games.",
+        TextView body = ui.text("I can check your setup, explain settings and tune Inbetween for your games.",
                 R.style.FgBody);
         body.setGravity(Gravity.CENTER);
         body.setPadding(0, 0, 0, ui.px(18));
@@ -759,7 +759,7 @@ final class AssistantPanel implements AiSession.Listener {
         col.addView(buttons);
 
         TextView privacy = ui.text("Your key is encrypted with the Android Keystore and stays on this phone. "
-                + "Chats are sent only to the provider you choose, together with FrameGen's settings and "
+                + "Chats are sent only to the provider you choose, together with Inbetween's settings and "
                 + "device model so it can give advice. Nothing is sent until you message the assistant.",
                 R.style.FgCaption);
         privacy.setPadding(ui.px(4), ui.px(16), ui.px(4), 0);
