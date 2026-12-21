@@ -247,6 +247,7 @@ final class DeviceCard extends LinearLayout {
         private final String family;
         private final Path clip = new Path();
         private Bitmap image;
+        private final Paint smooth = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
         Chip(Context ctx, UiKit ui) {
             super(ctx);
@@ -279,10 +280,12 @@ final class DeviceCard extends LinearLayout {
             image = null;
             if (f.exists()) {
                 try {
-                    int max = (int) (84 * dp);
+                    // decode straight to the view's pixel size: short side = 84dp, so the crop is 1:1
+                    int side = (int) (84 * dp);
                     image = ImageDecoder.decodeBitmap(ImageDecoder.createSource(f), (d, info, src) -> {
-                        int big = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
-                        if (big > max) d.setTargetSampleSize(Math.max(1, big / max));
+                        int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+                        float k = (float) side / Math.min(w, h);
+                        if (k < 1) d.setTargetSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
                     });
                 } catch (Exception e) {
                     AppLog.w("DeviceCard", "Chip image unreadable: " + e);
@@ -304,7 +307,7 @@ final class DeviceCard extends LinearLayout {
                 float k = Math.max(s / image.getWidth(), s / image.getHeight());
                 c.translate(w / 2, h / 2);
                 c.scale(k, k);
-                c.drawBitmap(image, -image.getWidth() / 2f, -image.getHeight() / 2f, null);
+                c.drawBitmap(image, -image.getWidth() / 2f, -image.getHeight() / 2f, smooth);
                 c.restore();
                 return;
             }

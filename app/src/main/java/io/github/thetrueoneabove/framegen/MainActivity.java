@@ -329,11 +329,6 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     // --- header -------------------------------------------------------------------------------
 
     private void setupHeader() {
-        ImageView mark = findViewById(R.id.header_mark);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(getColor(R.color.fg_accent));
-        g.setCornerRadius(ui.px(10));
-        mark.setBackground(g);
         headerStatus = findViewById(R.id.header_status);
         headerStatus.setBackground(Glass.panel(this, 16, Glass.Style.CONTROL));
         headerStatus.setForeground(rippleDrawable());
