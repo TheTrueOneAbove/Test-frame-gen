@@ -374,6 +374,8 @@ final class AiTools implements AiClient.Tools {
                 case "upscaler": {
                     int u = indexOf(UPSCALER_IDS, v);
                     if (u < 0) err = "expected bilinear, fsr1, sgsr, lanczos or gsr2";
+                    else if (!Prefs.upscalerSupported(u, p.processor()))
+                        err = v + " can't run here: it needs the GPU or CPU+GPU processor and Vulkan 1.1";
                     else { p.putInt("upscaler", u); changed.add("upscaler " + v); tuning = true; }
                     break;
                 }

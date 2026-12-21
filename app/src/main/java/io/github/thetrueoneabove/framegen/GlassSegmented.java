@@ -135,9 +135,20 @@ final class GlassSegmented extends FrameLayout {
         return items.length;
     }
 
+    /** Blurs and locks an option the device can't run; a tap or drag onto it springs back. */
+    void setOptionEnabled(int index, boolean enabled) {
+        TextView t = items[index];
+        t.setEnabled(enabled);
+        t.setClickable(enabled);
+        t.setAlpha(enabled ? 1f : 0.45f);
+        t.setRenderEffect(enabled ? null
+                : android.graphics.RenderEffect.createBlurEffect(3 * dp, 3 * dp, android.graphics.Shader.TileMode.DECAL));
+    }
+
     /** Moves the selection; {@code notify} calls the listener (user action). */
     void select(int index, boolean animate, boolean notify) {
         index = clamp(index);
+        if (!items[index].isEnabled()) index = selected;
         boolean changed = index != selected;
         selected = index;
         if (animate && !Glass.reduceMotion() && isLaidOut()) {

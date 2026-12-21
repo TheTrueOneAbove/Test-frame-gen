@@ -133,6 +133,18 @@ public final class Prefs {
         return soc.startsWith("SM8750") || soc.startsWith("SM8850") || model.startsWith("SM-S93");
     }
 
+    /**
+     * SGSR and GSR 2 are plain Vulkan shaders, so any Vulkan GPU runs them; they only need the
+     * GPU upscale pass, which the CPU-only processor skips.
+     */
+    public static boolean upscalerSupported(int upscaler, int processor) {
+        if (upscaler != 2 && upscaler != 4) return true;
+        return processor != NativeEngine.PROCESSOR_CPU && vulkan;
+    }
+
+    /** Set once by the app; true in unit tests. */
+    static boolean vulkan = true;
+
     public static String deviceName() {
         String soc = Build.SOC_MODEL == null || Build.SOC_MODEL.isEmpty() ? "unknown chip" : Build.SOC_MODEL;
         return Build.MANUFACTURER + " " + Build.MODEL + " (" + soc + ")";
@@ -158,8 +170,10 @@ public final class Prefs {
         // GPU-heavy games: LSFG while there is headroom, the CPU takes over when the game needs the GPU
         int processor = preset == PRESET_HEAVY ? NativeEngine.PROCESSOR_LSFG_CPU : NativeEngine.PROCESSOR_GPU;
         // upscaling only does something below 100 %; keep a chosen upscaler, else SGSR
-        // (best detail of the three in tools/host_test/fsr_test and the cheapest on Adreno)
+        // (best detail of the three in tools/host_test/fsr_test and the cheapest on Adreno).
+        // 8 Elite+ and DeX mode always pick SGSR, FSR 1 where SGSR can't run.
         int up = scale >= 100 ? 0 : upscaler() == 0 ? 2 : upscaler();
+        if (preset == PRESET_ELITE || preset == PRESET_DEX) up = upscalerSupported(2, processor) ? 2 : 1;
         sp.edit().putInt("upscaler", up).putInt("sharpness", 80)
                 .putInt("preset", preset).putInt("renderScale", scale).putInt("lsfgFlow", flow)
                 .putInt("processor", processor).putBoolean("protectGame", true)
