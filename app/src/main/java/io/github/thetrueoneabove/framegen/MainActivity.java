@@ -370,8 +370,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             View out = old;
             out.animate().cancel();
             out.animate().alpha(0f).translationX(horizontal ? -shift * 0.6f : 0f)
-                    .translationY(horizontal ? 0f : -shift * 0.6f).setDuration(140)
-                    .setInterpolator(Glass.EMPHASIZED_ACCELERATE).withLayer()
+                    .translationY(horizontal ? 0f : -shift * 0.6f).setDuration(220)
+                    .setInterpolator(Glass.STANDARD).withLayer()
                     .withEndAction(() -> {
                         out.setVisibility(View.GONE);
                         out.setAlpha(1f);
@@ -383,7 +383,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             page.setAlpha(0f);
             page.setTranslationX(horizontal ? shift : 0f);
             page.setTranslationY(horizontal ? 0f : shift);
-            page.animate().alpha(1f).translationX(0f).translationY(0f).setStartDelay(70).setDuration(380)
+            page.animate().alpha(1f).translationX(0f).translationY(0f).setStartDelay(0).setDuration(440)
                     .setInterpolator(Glass.EMPHASIZED_DECELERATE).withLayer().start();
             if (fresh) revealPage(page, 110);
         }
@@ -593,8 +593,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 selIcon.setScaleX(0.8f);
                 selIcon.setScaleY(0.8f);
                 selIcon.setAlpha(0.4f);
-                selIcon.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(420)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();
+                selIcon.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(520)
+                        .setInterpolator(Glass.SPRING).start();
             }
         }
         // VR games are not frame-generated: no multiplier for them
@@ -1252,8 +1252,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             if (sel && !was && r.icon.isLaidOut() && !Glass.reduceMotion()) {
                 r.icon.setScaleX(0.5f);
                 r.icon.setScaleY(0.5f);
-                r.icon.animate().scaleX(1f).scaleY(1f).setDuration(460)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f)).start();
+                r.icon.animate().scaleX(1f).scaleY(1f).setDuration(560)
+                        .setInterpolator(Glass.SPRING).start();
             }
         }
     }
@@ -1729,11 +1729,11 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             } else {
                 // cross-fade the chip, then pop it back in
                 headerStatus.animate().cancel();
-                headerStatus.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(110)
+                headerStatus.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(140)
                         .setInterpolator(Glass.EMPHASIZED_ACCELERATE).withEndAction(() -> {
                             apply.run();
-                            headerStatus.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(380)
-                                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.8f)).start();
+                            headerStatus.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(480)
+                                    .setInterpolator(Glass.SPRING).start();
                         }).start();
             }
         }

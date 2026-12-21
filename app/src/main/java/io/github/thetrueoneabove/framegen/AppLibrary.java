@@ -117,7 +117,7 @@ final class AppLibrary {
                 view.setImageDrawable(icon);
                 if (!Glass.reduceMotion()) {
                     view.setAlpha(0f);
-                    view.animate().alpha(1f).setDuration(160).start();
+                    view.animate().alpha(1f).setDuration(220).start();
                 }
             });
         });
@@ -250,8 +250,8 @@ final class AppLibrary {
                     h.icon.animate().cancel();
                     h.icon.setScaleX(0.84f);
                     h.icon.setScaleY(0.84f);
-                    h.icon.animate().scaleX(1f).scaleY(1f).setDuration(460)
-                            .setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
+                    h.icon.animate().scaleX(1f).scaleY(1f).setDuration(560)
+                            .setInterpolator(Glass.SPRING).start();
                 }
                 return;
             }

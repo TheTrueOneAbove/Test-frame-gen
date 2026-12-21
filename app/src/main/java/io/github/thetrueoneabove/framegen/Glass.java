@@ -54,6 +54,16 @@ final class Glass {
     /** Material 3 "emphasized": quick start, long gentle settle (for things that move far). */
     static final PathInterpolator EMPHASIZED = emphasized();
 
+    /**
+     * Damped spring as a time curve (damping ratio 0.55, about 12% overshoot, settled at t=1):
+     * pops and releases ease out like a real spring instead of the stiff OvershootInterpolator.
+     */
+    static final android.animation.TimeInterpolator SPRING = t -> {
+        if (t >= 1f) return 1f;
+        double zeta = 0.55, w = 9.6, wd = w * Math.sqrt(1 - zeta * zeta);
+        return (float) (1 - Math.exp(-zeta * w * t) * (Math.cos(wd * t) + zeta * w / wd * Math.sin(wd * t)));
+    };
+
     private static PathInterpolator emphasized() {
         android.graphics.Path p = new android.graphics.Path();
         p.moveTo(0f, 0f);
@@ -448,13 +458,13 @@ final class Glass {
         AnimatorSet down = new AnimatorSet();
         down.playTogether(ObjectAnimator.ofFloat(v, View.SCALE_X, 0.965f),
                 ObjectAnimator.ofFloat(v, View.SCALE_Y, 0.965f));
-        down.setDuration(110);
+        down.setDuration(150);
         down.setInterpolator(STANDARD);
         AnimatorSet up = new AnimatorSet();
         up.playTogether(ObjectAnimator.ofFloat(v, View.SCALE_X, 1f),
                 ObjectAnimator.ofFloat(v, View.SCALE_Y, 1f));
-        up.setDuration(260);
-        up.setInterpolator(new android.view.animation.OvershootInterpolator(1.6f));
+        up.setDuration(420);
+        up.setInterpolator(SPRING);
         s.addState(new int[] {android.R.attr.state_pressed}, down);
         if (pointerUi) {
             // VR / DeX: things lift towards you when the ray, hand or mouse points at them
@@ -493,7 +503,7 @@ final class Glass {
         float dy = 10 * v.getResources().getDisplayMetrics().density;
         v.setAlpha(0f);
         v.setTranslationY(dy);
-        v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(280)
+        v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(360)
                 .setInterpolator(EMPHASIZED_DECELERATE).withLayer().start();
     }
 
