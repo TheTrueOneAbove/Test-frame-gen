@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.thetrueoneabove.framegen;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import android.Manifest;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -65,6 +68,12 @@ import rikka.shizuku.Shizuku;
 
 /** Home screen: app library, launch panel, settings pages and the assistant. */
 public final class MainActivity extends AppCompatActivity implements AiTools.Host {
+    private DeviceCard deviceCard;
+    // system photo picker: no storage permission, the app only sees the one picture chosen
+    private final ActivityResultLauncher<PickVisualMediaRequest> chipPicker = registerForActivityResult(
+            new ActivityResultContracts.PickVisualMedia(), uri -> {
+                if (uri != null && deviceCard != null) deviceCard.setChipImage(uri);
+            });
     private static final int REQ_PROJECTION = 1;
     private static final int REQ_DLL = 2;
     private static final int REQ_NOTIFICATIONS = 3;
@@ -127,7 +136,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private final List<View> presetRows = new ArrayList<>();
     private final List<Integer> presetIds = new ArrayList<>();
 
-    // VR Boost page (Inbetween VR)
+    // VR Boost page (Hyperframe VR)
     private LinearLayout vrBoostColumn;
     private String vrBoostShownFor;
     private VrBoost vrBoost;
@@ -761,7 +770,13 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 + "custom configuration.");
 
         LinearLayout dev = ui.section(p, "This device");
-        dev.addView(new DeviceCard(this, ui, prefs::processor));
+        deviceCard = new DeviceCard(this, ui, prefs::processor);
+        dev.addView(deviceCard);
+        LinearLayout chipRow = ui.buttonRow(dev);
+        ui.addButton(chipRow, ui.button("Pick chip image", false, v -> chipPicker.launch(
+                new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build())));
+        ui.addButton(chipRow, ui.button("Use drawn chip", false, v -> deviceCard.setChipImage(null)));
 
         LinearLayout proc = ui.section(p, "Processor");
         TextView[] procNote = new TextView[1];
@@ -960,7 +975,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         LinearLayout logRow = ui.buttonRow(logs);
         ui.addButton(logRow, ui.button("View", true, v -> showLogs()));
         ui.addButton(logRow, ui.button("Copy", false, v -> {
-            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Inbetween log", AppLog.read()));
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Hyperframe log", AppLog.read()));
             snack("Log copied");
         }));
         ui.addButton(logRow, ui.button("Share", false, v -> startActivity(Intent.createChooser(
@@ -1184,7 +1199,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                         + "Cost: CPU medium to high (motion search on 4 threads: 3 workers + the render thread). "
                         + "GPU low (one warp and draw per generated frame).";
             case NativeEngine.PROCESSOR_CPU:
-                return "Everything runs on the CPU cores, so Inbetween uses no GPU time at all. Uses the "
+                return "Everything runs on the CPU cores, so Hyperframe uses no GPU time at all. Uses the "
                         + "built-in generator; lower the resolution if the CPU can't keep up.\n"
                         + "Cost: CPU high (motion search and drawing on 4 threads, plus a copy of every frame). "
                         + "GPU none. Expect more heat on the CPU cores.";
@@ -1301,14 +1316,14 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         });
         ui.addButton(row, lsfgRemove);
         ui.footnote(p, "Find it in your Lossless Scaling install, e.g. Steam/steamapps/common/Lossless Scaling/"
-                + "Lossless.dll. Inbetween reads only the frame generation shaders (converting older Direct3D "
+                + "Lossless.dll. Hyperframe reads only the frame generation shaders (converting older Direct3D "
                 + "versions to Vulkan once), keeps them in private storage and deletes its copy of the DLL.");
 
         LinearLayout info = ui.section(p, "Good to know");
         ui.row(info, R.drawable.ic_check_circle, "Stays on your phone",
                 "The shaders are never uploaded or shared.", null);
         ui.row(info, R.drawable.ic_nav_lsfg, "Automatic fallback",
-                "If your GPU can't run LSFG, Inbetween tells you why and uses the built-in generator.", null);
+                "If your GPU can't run LSFG, Hyperframe tells you why and uses the built-in generator.", null);
         ui.row(info, R.drawable.ic_nav_tune, "Keep it fast",
                 "Performance mode and a lower flow scale are much cheaper.", null);
     }
@@ -1317,19 +1332,19 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     private void buildSetup(LinearLayout p) {
         if (BuildConfig.QUEST) {
-            ui.pageHeader(p, "Setup", "Inbetween VR needs Shizuku for VR Boost and for frame generation.");
+            ui.pageHeader(p, "Setup", "Hyperframe VR needs Shizuku for VR Boost and for frame generation.");
             LinearLayout shz = ui.section(p, "Shizuku");
             shizukuRow = ui.row(shz, R.drawable.ic_error, "Shizuku", null, null);
             LinearLayout how = ui.section(p, "How to start Shizuku on Quest");
             ui.row(how, 0, "1. Developer mode", "In the Meta Horizon app on your phone, open your headset's "
                     + "settings and turn on Developer mode, then restart the headset.", null);
             ui.row(how, 0, "2. Install Shizuku", "Sideload the Shizuku app (shizuku.rikka.app) onto the headset, "
-                    + "like Inbetween VR.", null);
+                    + "like Hyperframe VR.", null);
             ui.row(how, 0, "3. Start it", "Connect the headset to a computer with a USB cable, allow USB "
                     + "debugging in the headset, and run the command Shizuku shows under \u201cStart via "
                     + "connected computer\u201d. Repeat this after every reboot.", null);
-            ui.row(how, 0, "4. Allow Inbetween VR", "Come back here and tap Grant.", null);
-            ui.footnote(p, "Shizuku runs Inbetween VR's helper with the same rights as a USB debugging connection: "
+            ui.row(how, 0, "4. Allow Hyperframe VR", "Come back here and tap Grant.", null);
+            ui.footnote(p, "Shizuku runs Hyperframe VR's helper with the same rights as a USB debugging connection: "
                     + "it creates the private display for flat games and sets the VR Boost values.");
             updateSetup();
             return;
@@ -1340,7 +1355,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         overlayRow = ui.row(cap, R.drawable.ic_error, "Display over other apps", null, null);
         notifRow = ui.row(cap, R.drawable.ic_error, "Notifications", null, null);
         ui.footnote(p, "The accessibility overlay covers the game at full opacity while touches still reach it; "
-                + "Inbetween reads nothing through it. Without it the fallback overlay is limited to 80% opacity.");
+                + "Hyperframe reads nothing through it. Without it the fallback overlay is limited to 80% opacity.");
         LinearLayout shz = ui.section(p, "Shizuku mode");
         shizukuRow = ui.row(shz, R.drawable.ic_error, "Shizuku", null, null);
         ui.footnote(p, "Shizuku mode runs the game on a private virtual display: no capture dialog, no overlay, "
@@ -1409,7 +1424,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         refresh();
     }
 
-    // --- VR Boost (Inbetween VR) -------------------------------------------------------------
+    // --- VR Boost (Hyperframe VR) -------------------------------------------------------------
 
     @Override
     public VrBoost vrBoost() {
@@ -1525,7 +1540,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         java.util.List<android.view.Display> ext = DexSupport.externalDisplays(this);
         if (ext.isEmpty()) {
             ui.paragraph(mon, "Connect a monitor with Samsung DeX to see its refresh rates here. On DeX, "
-                    + "Inbetween opens the game in a resizable window, renders it for the monitor's "
+                    + "Hyperframe opens the game in a resizable window, renders it for the monitor's "
                     + "resolution and takes mouse and keyboard input (Shizuku mode).");
             return;
         }
@@ -1646,8 +1661,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         ui.row(cr, 0, "Material Symbols", "Google · icons (Apache 2.0)", null);
 
         LinearLayout pr = ui.section(p, "Privacy");
-        ui.paragraph(pr, "Inbetween has no accounts, ads or analytics. Only the assistant uses the internet, and "
-                + "only when you send it a message: the chat, your Inbetween settings and your device model go "
+        ui.paragraph(pr, "Hyperframe has no accounts, ads or analytics. Only the assistant uses the internet, and "
+                + "only when you send it a message: the chat, your Hyperframe settings and your device model go "
                 + "to the AI provider you configured, with your own API key.");
     }
 
