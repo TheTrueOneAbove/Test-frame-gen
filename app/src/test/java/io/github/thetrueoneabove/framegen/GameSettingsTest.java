@@ -80,6 +80,10 @@ public class GameSettingsTest {
         p.putBool("hudGraph", false);
         hud.apply(p);
         assertEquals(null, v.getCompoundDrawablesRelative()[3]);
+        p.putBool("hud", true);
+        hud.apply(p);
+        assertEquals(View.VISIBLE, v.getVisibility());
+        hud.stop();
     }
 
     @Test

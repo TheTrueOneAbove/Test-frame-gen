@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.thetrueoneabove.framegen;
 
+import static org.junit.Assert.assertEquals;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.content.ComponentName;
@@ -17,6 +18,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.PixelCopy;
 import android.view.View;
+import androidx.recyclerview.widget.RecyclerView;
+import android.widget.EditText;
 import android.widget.TextView;
 
 
@@ -143,6 +146,44 @@ public class ScreenshotTest {
         controller = Robolectric.buildActivity(MainActivity.class).setup();
         settle();
         return controller.get();
+    }
+
+    /** Recents lead the grid, a pick restores that game's tuning, search sees non-games and clears. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
+    public void libraryRecentsRestoreAndSearch() throws Exception {
+        new Prefs(RuntimeEnvironment.getApplication()).addRecent("com.example.racer");
+        MainActivity act = start(Prefs.THEME_GLASS); // Neon Racer picked, 8 Elite+
+        RecyclerView grid = act.findViewById(R.id.app_grid);
+        assertEquals("Neon Racer", labelAt(grid, 0));
+        grid.getChildAt(1).performClick();
+        act.prefs().applyPreset(Prefs.PRESET_QUALITY);
+        settle();
+        grid.getChildAt(0).performClick();
+        settle();
+        assertEquals("com.example.racer", act.prefs().targetPackage());
+        assertEquals(Prefs.PRESET_ELITE, act.prefs().preset());
+
+        EditText search = act.findViewById(R.id.search);
+        View clear = act.findViewById(R.id.search_clear);
+        assertEquals(View.GONE, clear.getVisibility());
+        search.setText("note"); // not a game, and the Games filter is on
+        settle();
+        assertEquals("Notes", labelAt(grid, 0));
+        assertEquals(View.VISIBLE, clear.getVisibility());
+        ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS); // the tile fades in
+        assertEquals(1f, grid.getChildAt(0).getAlpha(), 0f);
+        shoot(act, "library_search");
+        clear.performClick();
+        settle();
+        assertEquals("", search.getText().toString());
+        assertEquals(View.GONE, clear.getVisibility());
+        assertEquals("Neon Racer", labelAt(grid, 0));
+        controller.pause().stop().destroy();
+    }
+
+    private static String labelAt(RecyclerView grid, int i) {
+        return ((TextView) grid.getChildAt(i).findViewById(R.id.app_label)).getText().toString();
     }
 
     private void capturePages(String prefix, int theme) throws Exception {
