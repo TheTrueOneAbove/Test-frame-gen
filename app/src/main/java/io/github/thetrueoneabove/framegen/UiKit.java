@@ -335,6 +335,9 @@ final class UiKit {
                 0, inset, 0, inset));
         b.setPadding(px(18), 0, px(18), 0); // after setBackground: an InsetDrawable resets padding to its insets
         b.setTextColor(color(primary ? R.color.fg_on_accent : R.color.fg_text));
+        // the outlined style tints icons accent, invisible on the accent fill; match the label instead
+        b.setIconTint(b.getTextColors());
+        b.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
         GradientDrawable mask = new GradientDrawable();
         mask.setColor(0xFFFFFFFF);
         mask.setCornerRadius(px(19));
