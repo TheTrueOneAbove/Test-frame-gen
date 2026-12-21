@@ -59,7 +59,11 @@ Engine::Engine(std::string filesDir, std::string cacheDir, bool lowPriority)
 }
 
 Engine::~Engine() {
-    stop();
+    try {
+        stop();
+    } catch (...) {
+        LOGE("stop failed during teardown");
+    }
     if (ctx_.device != VK_NULL_HANDLE) {
         vkDeviceWaitIdle(ctx_.device);
         releaseFinished(true);
@@ -77,10 +81,14 @@ Engine::~Engine() {
         if (cache_) {
             size_t size = 0;
             if (vkGetPipelineCacheData(ctx_.device, cache_, &size, nullptr) == VK_SUCCESS && size > 0) {
-                std::vector<uint8_t> data(size);
-                if (vkGetPipelineCacheData(ctx_.device, cache_, &size, data.data()) == VK_SUCCESS) {
-                    std::ofstream f(cacheDir_ + kPipelineCacheName, std::ios::binary | std::ios::trunc);
-                    f.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(size));
+                try {
+                    std::vector<uint8_t> data(size);
+                    if (vkGetPipelineCacheData(ctx_.device, cache_, &size, data.data()) == VK_SUCCESS) {
+                        std::ofstream f(cacheDir_ + kPipelineCacheName, std::ios::binary | std::ios::trunc);
+                        f.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(size));
+                    }
+                } catch (...) {
+                    LOGW("pipeline cache not saved");
                 }
             }
             vkDestroyPipelineCache(ctx_.device, cache_, nullptr);
@@ -181,12 +189,17 @@ void Engine::runOnRender(const std::function<void()>& fn) {
     {
         std::lock_guard<std::mutex> lk(mtx_);
         cmds_.emplace_back([&fn, &done] {
-            fn();
-            done.set_value();
+            // the promise is always fulfilled, so the caller never waits forever; it rethrows there
+            try {
+                fn();
+                done.set_value();
+            } catch (...) {
+                done.set_exception(std::current_exception());
+            }
         });
     }
     cv_.notify_all();
-    fut.wait();
+    fut.get();
 }
 
 ANativeWindow* Engine::createInput(int32_t width, int32_t height, std::string& err) {
@@ -381,8 +394,16 @@ void Engine::renderLoop() {
             active_ = cfg;
             updateEffective();
         }
-        if (frame)
-            processFrame();
+        if (frame) {
+            // a throw here would kill the render thread through std::terminate; drop the frame instead
+            try {
+                processFrame();
+            } catch (const std::exception& e) {
+                setStatus(std::string("Frame error: ") + e.what());
+            } catch (...) {
+                setStatus("Frame error");
+            }
+        }
 
         const auto now = Clock::now();
         const double elapsed = std::chrono::duration<double>(now - statsStart_).count();

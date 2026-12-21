@@ -30,16 +30,15 @@ public final class AppLog {
         if (file.exists() && !file.renameTo(prev)) file.delete();
         i("app", "start " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
                 + " (SDK " + Build.VERSION.SDK_INT + "), app " + BuildConfig.VERSION_NAME);
-        if (Build.VERSION.SDK_INT >= 30) { // native crashes and GPU/driver kills never reach the Java handler below
-            try {
-                android.app.ActivityManager am = c.getSystemService(android.app.ActivityManager.class);
-                for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(c.getPackageName(), 0, 3))
-                    i("exit", new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new Date(x.getTimestamp()))
-                            + " " + x.getProcessName() + " reason=" + x.getReason() + " status=" + x.getStatus()
-                            + " pss=" + (x.getPss() >> 10) + "MB " + x.getDescription());
-            } catch (RuntimeException ex) {
-                w("exit", "exit reasons unavailable", ex);
-            }
+        // native crashes and GPU/driver kills never reach the Java handler below
+        try {
+            android.app.ActivityManager am = c.getSystemService(android.app.ActivityManager.class);
+            for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(c.getPackageName(), 0, 3))
+                i("exit", new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new Date(x.getTimestamp()))
+                        + " " + x.getProcessName() + " reason=" + x.getReason() + " status=" + x.getStatus()
+                        + " pss=" + (x.getPss() >> 10) + "MB " + x.getDescription());
+        } catch (RuntimeException ex) {
+            w("exit", "exit reasons unavailable", ex);
         }
         Thread.UncaughtExceptionHandler next = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {

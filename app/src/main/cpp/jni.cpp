@@ -45,6 +45,8 @@ JNI_FN(jlong, nativeCreate)(JNIEnv* env, jclass, jstring filesDir, jstring cache
         ok = engine->init(err);
     } catch (const std::exception& e) {
         err = e.what();
+    } catch (...) {
+        err = "unknown error";
     }
     if (!ok) {
         LOGE("engine init failed: %s", err.c_str());
@@ -64,12 +66,19 @@ JNI_FN(jstring, nativeLastCreateError)(JNIEnv* env, jclass) {
 }
 
 JNI_FN(void, nativeDestroy)(JNIEnv*, jclass, jlong h) {
-    delete E(h);
+    delete E(h); // ~Engine never throws
 }
 
 JNI_FN(jobject, nativeCreateInput)(JNIEnv* env, jclass, jlong h, jint width, jint height) {
     std::string err;
-    ANativeWindow* window = E(h)->createInput(width, height, err);
+    ANativeWindow* window = nullptr;
+    try {
+        window = E(h)->createInput(width, height, err);
+    } catch (const std::exception& e) {
+        err = e.what();
+    } catch (...) {
+        err = "unknown error";
+    }
     if (window == nullptr) {
         LOGE("createInput failed: %s", err.c_str());
         return nullptr;
@@ -80,7 +89,14 @@ JNI_FN(jobject, nativeCreateInput)(JNIEnv* env, jclass, jlong h, jint width, jin
 JNI_FN(jboolean, nativeSetOutput)(JNIEnv* env, jclass, jlong h, jobject surface, jfloat frameRate) {
     ANativeWindow* window = surface != nullptr ? ANativeWindow_fromSurface(env, surface) : nullptr;
     std::string err;
-    const bool ok = E(h)->setOutput(window, frameRate, err);
+    bool ok = false;
+    try {
+        ok = E(h)->setOutput(window, frameRate, err);
+    } catch (const std::exception& e) {
+        err = e.what();
+    } catch (...) {
+        err = "unknown error";
+    }
     if (window != nullptr)
         ANativeWindow_release(window); // the presenter holds its own reference
     if (!ok)
@@ -119,11 +135,23 @@ JNI_FN(void, nativeSetDisplayRefresh)(JNIEnv*, jclass, jlong h, jfloat hz) {
 }
 
 JNI_FN(void, nativeStart)(JNIEnv*, jclass, jlong h) {
-    E(h)->start();
+    try {
+        E(h)->start();
+    } catch (const std::exception& e) {
+        LOGE("start failed: %s", e.what());
+    } catch (...) {
+        LOGE("start failed");
+    }
 }
 
 JNI_FN(void, nativeStop)(JNIEnv*, jclass, jlong h) {
-    E(h)->stop();
+    try {
+        E(h)->stop();
+    } catch (const std::exception& e) {
+        LOGE("stop failed: %s", e.what());
+    } catch (...) {
+        LOGE("stop failed");
+    }
 }
 
 JNI_FN(void, nativeGetStats)(JNIEnv* env, jclass, jlong h, jfloatArray out) {
@@ -154,16 +182,9 @@ JNI_FN(jstring, nativeImportDll)(JNIEnv* env, jclass, jstring dllPath, jstring f
     } catch (const std::exception& e) {
         std::remove(tmp.c_str());
         return env->NewStringUTF(e.what());
+    } catch (...) {
+        std::remove(tmp.c_str());
+        return env->NewStringUTF("Unable to read Lossless.dll");
     }
     return nullptr;
-}
-
-JNI_FN(jboolean, nativeHasShaders)(JNIEnv* env, jclass, jstring filesDir) {
-    try {
-        const auto r = lsfgvk::backend::loadResources(str(env, filesDir) + "/lsfg_shaders.bin");
-        return (lsfgvk::backend::hasShaderSet(r, false) || lsfgvk::backend::hasShaderSet(r, true))
-                   ? JNI_TRUE : JNI_FALSE;
-    } catch (...) {
-        return JNI_FALSE;
-    }
 }

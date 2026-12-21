@@ -163,8 +163,7 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
         tail = &vmm.pNext;
     }
     if (v13) {
-        *tail = &sync2;
-        tail = &sync2.pNext;
+        *tail = &sync2; // last link of the chain
     }
     vkGetPhysicalDeviceFeatures2(phys, &f2);
 
@@ -207,8 +206,7 @@ bool VkCtx::init(bool allowFp16, std::string& err) {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES,
         .synchronization2 = sync2.synchronization2};
     if (v13) {
-        *tail = &sync2On;
-        tail = &sync2On.pNext;
+        *tail = &sync2On; // last link of the chain
     }
 
     caps.v13 = v13;

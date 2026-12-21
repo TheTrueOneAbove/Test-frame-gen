@@ -327,6 +327,7 @@ void FlowInterp::destroy() {
 
 void FlowInterp::recordInit(VkCommandBuffer cmd) {
     std::vector<VkImage> all;
+    all.reserve(history_.size() + levels_.size() * 3);
     for (auto& h : history_) all.push_back(h.image);
     for (size_t l = 0; l < levels_.size(); l++) {
         all.push_back(pyramid_[0][l].image);
