@@ -58,6 +58,7 @@ final class DeviceCard extends LinearLayout {
     private final Chip chip;
     private final IntSupplier processor;
     private final Runnable tick = this::update;
+    private boolean onScreen;
 
     interface IntSupplier {
         int get();
@@ -110,17 +111,13 @@ final class DeviceCard extends LinearLayout {
         return new File(c.getFilesDir(), "chip_image");
     }
 
+    /** Reads the clocks only while the card is on screen, not behind a game or on another tab. */
     @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
+    public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        onScreen = visible;
         removeCallbacks(tick);
-        post(tick);
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        removeCallbacks(tick);
-        super.onDetachedFromWindow();
+        if (visible) post(tick);
     }
 
     private void update() {
@@ -130,7 +127,7 @@ final class DeviceCard extends LinearLayout {
             CharSequence text = readStats(c, proc);
             post(() -> {
                 stats.setText(text);
-                if (isAttachedToWindow()) {
+                if (onScreen) {
                     removeCallbacks(tick);
                     postDelayed(tick, 1000);
                 }

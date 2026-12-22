@@ -161,7 +161,7 @@ final class AiTools implements AiClient.Tools {
                     .put("sharpness_percent", intProp("RCAS sharpening after upscaling in %, 0 = off.", 0, 100))
                     .put("lsfg_flow_scale_percent", intProp("LSFG optical flow resolution in %. The biggest LSFG GPU cost; 50 is the phone default.", 25, 100))
                     .put("lsfg_performance_mode", boolProp("LSFG performance shader set (cheaper)."))
-                    .put("fp16", boolProp("Allow FP16 shaders."))
+                    .put("fp16", boolProp("Half-precision LSFG maths where safe (less GPU). Turn off only for artifacts."))
                     .put("builtin_quality", enumProp("Built-in generator motion quality.", QUALITIES))
                     .put("adaptive_pacing", boolProp("Never queue more frames than the display shows."))
                     .put("performance_overlay", boolProp("Show the fps / GPU time overlay."))
