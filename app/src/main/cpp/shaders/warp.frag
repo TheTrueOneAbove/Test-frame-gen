@@ -15,6 +15,7 @@ layout(set = 0, binding = 1) uniform sampler2D uCur;
 layout(set = 0, binding = 2) uniform sampler2D uFlow;
 #include "present_common.glsl"
 
+const float kGoodMatch = 0.02; // summed RGB difference of a match no other vector can visibly improve
 const vec3 LUMA = vec3(0.299, 0.587, 0.114);
 
 float gT;
@@ -25,10 +26,12 @@ float gErr;
 float gCost;
 vec2 gMv;   // full prev -> cur motion of the chosen candidate (uv units)
 
+// no mip levels and no filtering across them: explicit LOD, so the reads may sit in branches
 void candidate(vec4 f) {
     vec2 mv = f.xy / pc.flowSize;
-    vec3 a = texture(uPrev, gUv - gT * mv).rgb;
-    vec3 b = texture(uCur, gUv + (1.0 - gT) * mv).rgb;
+    if (mv == gMv && gErr < 1e9) return; // the vector already chosen (most of a frame moves as one)
+    vec3 a = textureLod(uPrev, gUv - gT * mv, 0.0).rgb;
+    vec3 b = textureLod(uCur, gUv + (1.0 - gT) * mv, 0.0).rgb;
     vec3 d = abs(a - b);
     float e = d.r + d.g + d.b;
     if (e < gErr) {
@@ -54,29 +57,34 @@ void main() {
     vec2 g = uv * pc.flowSize - 0.5;
     vec2 g0 = floor(g);
     vec2 inv = 1.0 / pc.flowSize;
-    candidate(texture(uFlow, uv));                                // bilinear blend
-    candidate(texture(uFlow, (g0 + vec2(0.5, 0.5)) * inv));       // four nearest texels
-    candidate(texture(uFlow, (g0 + vec2(1.5, 0.5)) * inv));
-    candidate(texture(uFlow, (g0 + vec2(0.5, 1.5)) * inv));
-    candidate(texture(uFlow, (g0 + vec2(1.5, 1.5)) * inv));
-    // the next ring: near static HUD elements or small objects the four nearest
-    // motion cells can all belong to them, while the background's vector is one further
-    candidate(texture(uFlow, (g0 + vec2(-0.5, 0.5)) * inv));
-    candidate(texture(uFlow, (g0 + vec2(2.5, 1.5)) * inv));
-    candidate(texture(uFlow, (g0 + vec2(1.5, -0.5)) * inv));
-    candidate(texture(uFlow, (g0 + vec2(0.5, 2.5)) * inv));
+    vec4 blend = textureLod(uFlow, uv, 0.0);
+    candidate(blend);                                                    // bilinear blend
+    if (gErr > kGoodMatch) { // otherwise the two frames already agree here
+        candidate(textureLod(uFlow, (g0 + vec2(0.5, 0.5)) * inv, 0.0));  // four nearest texels
+        candidate(textureLod(uFlow, (g0 + vec2(1.5, 0.5)) * inv, 0.0));
+        candidate(textureLod(uFlow, (g0 + vec2(0.5, 1.5)) * inv, 0.0));
+        candidate(textureLod(uFlow, (g0 + vec2(1.5, 1.5)) * inv, 0.0));
+        // the next ring: near static HUD elements or small objects the four nearest
+        // motion cells can all belong to them, while the background's vector is one further
+        candidate(textureLod(uFlow, (g0 + vec2(-0.5, 0.5)) * inv, 0.0));
+        candidate(textureLod(uFlow, (g0 + vec2(2.5, 1.5)) * inv, 0.0));
+        candidate(textureLod(uFlow, (g0 + vec2(1.5, -0.5)) * inv, 0.0));
+        candidate(textureLod(uFlow, (g0 + vec2(0.5, 2.5)) * inv, 0.0));
+    }
     // Static pixels (HUD, crosshair, menus, text) stay put while the world moves
     // behind them. Matching both frames at this spot is not enough (where a small
     // detail passes by, both frames show the same background here); the pixel's
     // own content must also NOT have moved along with the scene's motion.
+    vec3 rawPrev = textureLod(uPrev, uv, 0.0).rgb;
+    vec3 rawCur = textureLod(uCur, uv, 0.0).rgb;
     {
-        vec3 a = texture(uPrev, gUv).rgb;
-        vec3 b = texture(uCur, gUv).rgb;
+        vec3 a = rawPrev;
+        vec3 b = rawCur;
         vec3 d = abs(a - b);
         float e = d.r + d.g + d.b;
         if (e < 0.05 && dot(gMv * pc.flowSize, gMv * pc.flowSize) > 0.04) {
-            vec3 fwd = abs(a - texture(uCur, gUv + gMv).rgb);
-            vec3 bwd = abs(b - texture(uPrev, gUv - gMv).rgb);
+            vec3 fwd = abs(a - textureLod(uCur, gUv + gMv, 0.0).rgb);
+            vec3 bwd = abs(b - textureLod(uPrev, gUv - gMv, 0.0).rgb);
             float moved = min(fwd.r + fwd.g + fwd.b, bwd.r + bwd.g + bwd.b);
             if (moved > e + 0.15) {
                 gErr = e;
@@ -100,10 +108,10 @@ void main() {
     // Where the motion vector itself is unreliable, fall back to the closer
     // real frame without warping.
     float vecConf = clamp(1.0 - (gCost - pc.params.z) * pc.params.w, 0.0, 1.0);
-    vec3 raw = t < 0.5 ? texture(uPrev, uv).rgb : texture(uCur, uv).rgb;
+    vec3 raw = t < 0.5 ? rawPrev : rawCur;
 
     // scene change (cut, flash, menu): motion can only produce a ghost, so show
     // the nearer real frame; .w of the flow field holds the frame's confidence
-    float sceneConf = texture(uFlow, uv).w;
+    float sceneConf = blend.w;
     outColor = vec4(mix(raw, mix(raw, warped, vecConf), sceneConf), 1.0);
 }
