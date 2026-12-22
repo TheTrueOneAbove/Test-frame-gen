@@ -3,15 +3,17 @@
 // available, so there is no reprojection: the history is clamped to the
 // current 3x3 neighbourhood (in YCoCg), which removes shimmer on still or slow
 // content and falls back to the current frame where things move.
-layout(location = 0) in vec2 vNative;
+precision mediump float; // colours only: coordinates are highp
+precision highp int;
+layout(location = 0) in highp vec2 vNative;
 layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform sampler2D uHistory;
 layout(set = 0, binding = 1) uniform sampler2D uCurrent;
 layout(push_constant) uniform PC {
-    vec4 rect;
+    highp vec4 rect;
     int transform;
-    float t;
-    vec2 outSize;
+    highp float t;
+    highp vec2 outSize;
     vec4 params; // x: 1 = no valid history yet; y: history weight
 } pc;
 
@@ -32,10 +34,10 @@ void main() {
         return;
     }
     // variance clipping: mean +- 1 standard deviation of the neighbourhood
-    vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+    highp vec3 m1 = vec3(0.0), m2 = vec3(0.0); // a small difference of large sums
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
-            vec3 c = toYCoCg(texelFetch(uCurrent, clamp(p + ivec2(x, y), ivec2(0), gMax), 0).rgb);
+            highp vec3 c = toYCoCg(texelFetch(uCurrent, clamp(p + ivec2(x, y), ivec2(0), gMax), 0).rgb);
             m1 += c;
             m2 += c * c;
         }

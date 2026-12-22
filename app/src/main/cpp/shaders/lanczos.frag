@@ -1,13 +1,15 @@
 #version 450
 // Lanczos-2 upscaling (4x4 taps), with the result clamped to the 2x2 nearest
 // source pixels so edges don't ring: source -> the content-rect sized image.
-layout(location = 0) in vec2 vNative;
+precision mediump float; // colours only: coordinates are highp
+precision highp int;
+layout(location = 0) in highp vec2 vNative;
 layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform sampler2D uSrc;
 
 float lanczos2(float x) {
     x = abs(x);
-    if (x < 1e-4) return 1.0;
+    if (x < 1e-2) return 1.0; // the true value is within 0.0002
     if (x >= 2.0) return 0.0;
     float px = 3.14159265 * x;
     return 2.0 * sin(px) * sin(px * 0.5) / (px * px);
@@ -16,8 +18,8 @@ float lanczos2(float x) {
 void main() {
     ivec2 size = textureSize(uSrc, 0);
     ivec2 gMax = size - 1;
-    vec2 p = vNative * vec2(size) - 0.5;
-    vec2 f = fract(p);
+    highp vec2 p = vNative * vec2(size) - 0.5;
+    vec2 f = p - floor(p);
     ivec2 base = ivec2(floor(p)) - 1;
     vec4 wx = vec4(lanczos2(f.x + 1.0), lanczos2(f.x), lanczos2(f.x - 1.0), lanczos2(f.x - 2.0));
     vec4 wy = vec4(lanczos2(f.y + 1.0), lanczos2(f.y), lanczos2(f.y - 1.0), lanczos2(f.y - 2.0));
