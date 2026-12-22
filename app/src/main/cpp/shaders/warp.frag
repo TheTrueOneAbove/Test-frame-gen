@@ -8,28 +8,30 @@
 // grid texels and their bilinear blend by comparing the two motion
 // compensated samples; this keeps object edges sharp even though the motion
 // grid is coarse.
-layout(location = 0) in vec2 vNative;
+precision mediump float; // colours only: coordinates are highp
+precision highp int;
+layout(location = 0) in highp vec2 vNative;
 layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform sampler2D uPrev;
 layout(set = 0, binding = 1) uniform sampler2D uCur;
-layout(set = 0, binding = 2) uniform sampler2D uFlow;
+layout(set = 0, binding = 2) uniform highp sampler2D uFlow;
 #include "present_common.glsl"
 
 const float kGoodMatch = 0.02; // summed RGB difference of a match no other vector can visibly improve
 const vec3 LUMA = vec3(0.299, 0.587, 0.114);
 
 float gT;
-vec2 gUv;
+highp vec2 gUv;
 vec3 gA;
 vec3 gB;
 float gErr;
 float gCost;
-vec2 gMv;   // full prev -> cur motion of the chosen candidate (uv units)
+highp vec2 gMv;   // full prev -> cur motion of the chosen candidate (uv units)
 
 // no mip levels and no filtering across them: explicit LOD, so the reads may sit in branches
-void candidate(vec4 f) {
-    vec2 mv = f.xy / pc.flowSize;
-    if (mv == gMv && gErr < 1e9) return; // the vector already chosen (most of a frame moves as one)
+void candidate(highp vec4 f) {
+    highp vec2 mv = f.xy / pc.flowSize;
+    if (mv == gMv && gErr < 1e4) return; // the vector already chosen (most of a frame moves as one)
     vec3 a = textureLod(uPrev, gUv - gT * mv, 0.0).rgb;
     vec3 b = textureLod(uCur, gUv + (1.0 - gT) * mv, 0.0).rgb;
     vec3 d = abs(a - b);
@@ -44,20 +46,20 @@ void candidate(vec4 f) {
 }
 
 void main() {
-    vec2 uv;
+    highp vec2 uv;
     if (!contentUv(vNative, uv)) {
         outColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
     gUv = uv;
     gT = pc.t;
-    gErr = 1e9;
+    gErr = 1e4;
     gMv = vec2(0.0);
 
-    vec2 g = uv * pc.flowSize - 0.5;
-    vec2 g0 = floor(g);
-    vec2 inv = 1.0 / pc.flowSize;
-    vec4 blend = textureLod(uFlow, uv, 0.0);
+    highp vec2 g = uv * pc.flowSize - 0.5;
+    highp vec2 g0 = floor(g);
+    highp vec2 inv = 1.0 / pc.flowSize;
+    highp vec4 blend = textureLod(uFlow, uv, 0.0);
     candidate(blend);                                                    // bilinear blend
     if (gErr > kGoodMatch) { // otherwise the two frames already agree here
         candidate(textureLod(uFlow, (g0 + vec2(0.5, 0.5)) * inv, 0.0));  // four nearest texels

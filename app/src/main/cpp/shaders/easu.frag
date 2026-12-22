@@ -2,14 +2,16 @@
 // FSR 1 EASU (Edge Adaptive Spatial Upsampling): upscales the source image to
 // the render target, which covers exactly the content area of the screen.
 #include "fsr1_license.glsl"
-layout(location = 0) in vec2 vNative;
+precision mediump float; // colours only: coordinates are highp
+precision highp int;
+layout(location = 0) in highp vec2 vNative;
 layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform sampler2D uSrc;
 layout(push_constant) uniform PC {
-    vec4 rect;       // unused
+    highp vec4 rect;       // unused
     int transform;   // unused
-    float t;         // unused
-    vec2 outSize;    // render target size in pixels
+    highp float t;         // unused
+    highp vec2 outSize;    // render target size in pixels
     vec4 params;     // unused
 } pc;
 
@@ -30,7 +32,7 @@ void easuSet(inout vec2 dir, inout float len, float w,
              float lA, float lB, float lC, float lD, float lE) {
     float dc = lD - lC;
     float cb = lC - lB;
-    float lenX = 1.0 / max(max(abs(dc), abs(cb)), 1.0 / 65536.0);
+    float lenX = 1.0 / max(max(abs(dc), abs(cb)), 1.0 / 4096.0);
     float dirX = lD - lB;
     dir.x += dirX * w;
     lenX = clamp(abs(dirX) * lenX, 0.0, 1.0);
@@ -39,7 +41,7 @@ void easuSet(inout vec2 dir, inout float len, float w,
 
     float ec = lE - lC;
     float ca = lC - lA;
-    float lenY = 1.0 / max(max(abs(ec), abs(ca)), 1.0 / 65536.0);
+    float lenY = 1.0 / max(max(abs(ec), abs(ca)), 1.0 / 4096.0);
     float dirY = lE - lA;
     dir.y += dirY * w;
     lenY = clamp(abs(dirY) * lenY, 0.0, 1.0);
@@ -68,9 +70,9 @@ void easuTap(inout vec3 aC, inout float aW, vec2 off, vec2 dir, vec2 len,
 void main() {
     ivec2 inSize = textureSize(uSrc, 0);
     gMax = inSize - 1;
-    vec2 pp = gl_FragCoord.xy * (vec2(inSize) / pc.outSize) - 0.5;
-    vec2 fp = floor(pp);
-    pp -= fp;
+    highp vec2 pos = gl_FragCoord.xy * (vec2(inSize) / pc.outSize) - 0.5;
+    highp vec2 fp = floor(pos);
+    vec2 pp = pos - fp;
     ivec2 o = ivec2(fp);
 
     //    b c
@@ -93,8 +95,8 @@ void main() {
     easuSet(dir, len, pp.x * pp.y, gL, jL, kL, lL, oL);
 
     // normalise the direction, with a clean fallback near zero
-    vec2 dir2 = dir * dir;
-    float dirR = dir2.x + dir2.y;
+    highp vec2 dir2 = dir * dir; // tiny on faint edges
+    highp float dirR = dir2.x + dir2.y;
     bool zro = dirR < 1.0 / 32768.0;
     dirR = zro ? 1.0 : inversesqrt(dirR);
     dir.x = zro ? 1.0 : dir.x;

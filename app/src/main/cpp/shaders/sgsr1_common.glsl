@@ -36,14 +36,15 @@ vec2 weightY(float dx, float dy, float c, float stdev) {
     return vec2(w, w * c);
 }
 
-vec3 sgsr1(sampler2D uSrc, vec2 uv) {
-    vec2 size = vec2(textureSize(uSrc, 0));
-    vec2 texel = 1.0 / size;
+// coordinates need highp: a half float only resolves 1/2 texel at x = 1000
+vec3 sgsr1(sampler2D uSrc, highp vec2 uv) {
+    highp vec2 size = vec2(textureSize(uSrc, 0));
+    highp vec2 texel = 1.0 / size;
     vec4 color = vec4(textureLod(uSrc, uv, 0.0).rgb, 0.0);
 
-    vec2 imgCoord = uv * size + vec2(-0.5, 0.5);
-    vec2 imgCoordPixel = floor(imgCoord);
-    vec2 coord = imgCoordPixel * texel;
+    highp vec2 imgCoord = uv * size + vec2(-0.5, 0.5);
+    highp vec2 imgCoordPixel = floor(imgCoord);
+    highp vec2 coord = imgCoordPixel * texel;
     vec2 pl = imgCoord - imgCoordPixel;
     vec4 left = textureGather(uSrc, coord, 1);
 

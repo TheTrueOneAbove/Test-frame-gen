@@ -17,6 +17,7 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace fg;
@@ -92,7 +93,9 @@ std::vector<uint8_t> render(uint32_t w, uint32_t h, float ox = 0.0F) {
     constexpr int SS = 4;
     std::vector<uint8_t> img(size_t(w) * h * 4);
     const float sx = float(OW) / float(w), sy = float(OH) / float(h);
-    for (uint32_t y = 0; y < h; y++)
+    const uint32_t threads = std::max(1U, std::thread::hardware_concurrency());
+    const auto rows = [&](uint32_t first) {
+      for (uint32_t y = first; y < h; y += threads)
         for (uint32_t x = 0; x < w; x++) {
             float acc[3] = {0, 0, 0};
             for (int j = 0; j < SS; j++)
@@ -106,6 +109,10 @@ std::vector<uint8_t> render(uint32_t w, uint32_t h, float ox = 0.0F) {
                     uint8_t(std::lround(std::clamp(acc[k] / (SS * SS), 0.0F, 1.0F) * 255.0F));
             img[(size_t(y) * w + x) * 4 + 3] = 255;
         }
+    };
+    std::vector<std::thread> pool;
+    for (uint32_t t = 0; t < threads; t++) pool.emplace_back(rows, t);
+    for (auto& t : pool) t.join();
     return img;
 }
 
