@@ -94,9 +94,9 @@ void main() {
     float motion_viewport_len = length(Motion * outputSize);
     float curvebias = mix(-2.0, -3.0, clamp(motion_viewport_len * 0.02, 0.0, 1.0));
 
-    vec3 rectboxcenter = vec3(0.0);
-    vec3 rectboxvar = vec3(0.0);
-    float rectboxweight = 0.0;
+    highp vec3 rectboxcenter = vec3(0.0);
+    highp vec3 rectboxvar = vec3(0.0);
+    highp float rectboxweight = 0.0;
     highp vec2 srcpos = vec2(InputPos) + vec2(0.5);
 
     kernelbias *= 0.5;
@@ -113,10 +113,10 @@ void main() {
         float base = clamp(baseoffset_dot * kernelbias2, 0.0, 1.0);
         float weight = FastLanczos(base);
         Upsampledcw += vec4(samplecolor * weight, weight);
-        float boxweight = exp(baseoffset_dot * curvebias);
+        highp float boxweight = exp(baseoffset_dot * curvebias);
         rectboxmin = min(rectboxmin, samplecolor);
         rectboxmax = max(rectboxmax, samplecolor);
-        vec3 wsample = samplecolor * boxweight;
+        highp vec3 wsample = samplecolor * boxweight;
         rectboxcenter += wsample;
         rectboxvar += (samplecolor * wsample);
         rectboxweight += boxweight;
@@ -136,7 +136,7 @@ void main() {
     baseupdate = min(baseupdate, mix(baseupdate, Upsampledcw.w, clamp(motion_viewport_len * 0.05, 0.0, 1.0)));
     float basealpha = baseupdate;
 
-    const float EPSILON = 1.192e-07;
+    const float EPSILON = 1.0 / 16384.0; // upstream: 1.192e-07, which a half float cannot hold
     float boxscale = max(depthfactor, clamp(motion_viewport_len * 0.05, 0.0, 1.0));
     float boxsize = mix(scalefactor, 1.0, boxscale);
     vec3 sboxvar = rectboxvar * boxsize;
