@@ -34,10 +34,9 @@ namespace lsfgvk::backend {
             const lsvk::Image& outputImage);
 
         /// render the generate shaderchain
-        /// @param vk the vulkan instance
         /// @param cmd command buffer
         /// @param idx frame index
-        void render(const lsvk::Vulkan& vk, const lsvk::CommandBuffer& cmd, size_t idx) const;
+        void render(const lsvk::CommandBuffer& cmd, size_t idx) const;
     private:
         std::vector<ManagedShader> sets;
         VkExtent2D dispatchExtent{};

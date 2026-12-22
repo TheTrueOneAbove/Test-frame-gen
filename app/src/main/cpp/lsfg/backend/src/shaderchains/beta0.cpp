@@ -44,6 +44,6 @@ void Beta0::prepare(std::vector<VkImage>& images) const {
         images.push_back(img.handle());
 }
 
-void Beta0::render(const lsvk::Vulkan& vk, const lsvk::CommandBuffer& cmd, size_t idx) const {
-    this->sets.at(idx % this->sets.size()).dispatch(vk, cmd, dispatchExtent);
+void Beta0::render(const lsvk::CommandBuffer& cmd, size_t idx) const {
+    this->sets.at(idx % this->sets.size()).dispatch(cmd, dispatchExtent);
 }
