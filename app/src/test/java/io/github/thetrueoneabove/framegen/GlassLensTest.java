@@ -127,20 +127,26 @@ public class GlassLensTest {
         }
         int[] hostLoc = new int[2];
         host.getLocationInWindow(hostLoc);
-        // inside the card the stripes are frosted: neighbouring columns end up close in colour
+        // cards are opaque: glass belongs on floating chrome only
         int y = hostLoc[1] + 60 + 150;
-        int a = bmp.getPixel(hostLoc[0] + 60 + 200, y), b = bmp.getPixel(hostLoc[0] + 60 + 220, y);
-        int outsideA = bmp.getPixel(hostLoc[0] + 5, y), outsideB = bmp.getPixel(hostLoc[0] + 25, y);
-        int inside = Math.abs(Color.red(a) - Color.red(b)) + Math.abs(Color.blue(a) - Color.blue(b));
-        int outside = Math.abs(Color.red(outsideA) - Color.red(outsideB))
-                + Math.abs(Color.blue(outsideA) - Color.blue(outsideB));
-        System.out.println("stripe contrast inside card " + inside + ", outside " + outside);
-        assertTrue("card should blur the stripes (" + inside + " vs " + outside + ")", inside * 2 < outside);
-        // the floating sheet must blur the page text underneath it too
-        int sy = hostLoc[1] + 420 + 130;
-        int sa = bmp.getPixel(hostLoc[0] + 40 + 250, sy), sb = bmp.getPixel(hostLoc[0] + 40 + 270, sy);
-        int sheetContrast = Math.abs(Color.red(sa) - Color.red(sb)) + Math.abs(Color.blue(sa) - Color.blue(sb));
-        System.out.println("stripe contrast inside sheet " + sheetContrast);
-        assertTrue("sheet should blur the page (" + sheetContrast + ")", sheetContrast * 2 < outside);
+        assertEquals("card should be opaque", 0, step(bmp, hostLoc[0] + 60 + 200, y, 80));
+        // the floating sheet is clear glass: the page shows through, with its hard edges frosted
+        int sx = hostLoc[0] + 40 + 200, sy = hostLoc[1] + 420 + 150;
+        int outside = step(bmp, hostLoc[0] + 600, sy, 80), inside = step(bmp, sx, sy, 80);
+        int contrast = diff(bmp.getPixel(sx + 50, sy), bmp.getPixel(sx + 70, sy));
+        System.out.println("hardest edge inside sheet " + inside + ", outside " + outside + ", contrast " + contrast);
+        assertTrue("sheet should show the page (" + contrast + ")", contrast > 40);
+        assertTrue("sheet should frost hard edges (" + inside + " vs " + outside + ")", inside * 2 < outside);
+    }
+
+    private static int diff(int a, int b) {
+        return Math.abs(Color.red(a) - Color.red(b)) + Math.abs(Color.blue(a) - Color.blue(b));
+    }
+
+    /** Largest colour step between neighbouring pixels of a row. */
+    private static int step(Bitmap bmp, int x, int y, int n) {
+        int max = 0;
+        for (int i = 0; i < n; i++) max = Math.max(max, diff(bmp.getPixel(x + i, y), bmp.getPixel(x + i + 1, y)));
+        return max;
     }
 }
