@@ -25,6 +25,7 @@ vec2 gInv;
 vec2 gPred;
 vec2 gBestV;
 float gBestC;
+vec2 gBestCost; // of gBestV: x its matching cost, y the cost relative to the patch's contrast
 
 // Mean-removed SAD over a 3x3 patch: insensitive to brightness changes between
 // the frames (shader lighting, flicker, bloom, auto-exposure), with a quarter of
@@ -69,11 +70,22 @@ float sad(vec2 p, vec2 v) {
 }
 
 void test(vec2 p, vec2 v) {
-    float c = sad(p, v) + pc.lambda * (length(v - gPred) + 0.25 * length(v));
+    float bias = pc.lambda * (length(v - gPred) + 0.25 * length(v));
+    if (bias >= gBestC) return; // cannot win even with a perfect match: skip the 18 reads
+    float s = sad(p, v);
+    float c = s + bias;
     if (c < gBestC) {
         gBestC = c;
         gBestV = v;
+        // relative cost: a real match costs far less than the patch's own contrast, a match of
+        // unrelated content about as much
+        gBestCost = vec2(s, gPure / (gContrast + 0.006));
     }
+}
+
+// a candidate from a neighbour, the last frame or zero: mostly the vector that was just tried
+void candidate(vec2 p, vec2 v) {
+    if (v != gPred && v != gBestV) test(p, v);
 }
 
 void main() {
@@ -90,36 +102,41 @@ void main() {
     gBestV = vec2(0.0);
 
     test(p, gPred);
-    test(p, vec2(0.0));
+    candidate(p, vec2(0.0));
     if (hasCoarse) {
         vec2 d = 1.0 / vec2(textureSize(uCoarse, 0));
-        test(p, textureLod(uCoarse, uv + vec2(d.x, 0.0), 0.0).xy * pc.coarseScale);
-        test(p, textureLod(uCoarse, uv - vec2(d.x, 0.0), 0.0).xy * pc.coarseScale);
-        test(p, textureLod(uCoarse, uv + vec2(0.0, d.y), 0.0).xy * pc.coarseScale);
-        test(p, textureLod(uCoarse, uv - vec2(0.0, d.y), 0.0).xy * pc.coarseScale);
+        candidate(p, textureLod(uCoarse, uv + vec2(d.x, 0.0), 0.0).xy * pc.coarseScale);
+        candidate(p, textureLod(uCoarse, uv - vec2(d.x, 0.0), 0.0).xy * pc.coarseScale);
+        candidate(p, textureLod(uCoarse, uv + vec2(0.0, d.y), 0.0).xy * pc.coarseScale);
+        candidate(p, textureLod(uCoarse, uv - vec2(0.0, d.y), 0.0).xy * pc.coarseScale);
     }
     if (hasTemporal)
-        test(p, textureLod(uTemporal, uv, 0.0).xy * pc.temporalScale);
+        candidate(p, textureLod(uTemporal, uv, 0.0).xy * pc.temporalScale);
 
+    bool ringDone = false; // the window already covered the 8 neighbours of the best vector
     if ((pc.flags & 4) != 0) {
         vec2 c0 = gBestV;
         for (int j = -pc.radius; j <= pc.radius; j++)
             for (int i = -pc.radius; i <= pc.radius; i++)
                 if (i != 0 || j != 0)
                     test(p, c0 + vec2(float(i), float(j)));
+        vec2 off = abs(gBestV - c0);
+        ringDone = max(off.x, off.y) < float(pc.radius) - 0.5;
     }
 
     // local refinement: 8-neighbourhood at 1 texel, then 4-neighbourhoods at
     // 0.5 and (finest level) 0.25 texel
-    vec2 c1 = gBestV;
-    test(p, c1 + vec2(1.0, 0.0));
-    test(p, c1 + vec2(-1.0, 0.0));
-    test(p, c1 + vec2(0.0, 1.0));
-    test(p, c1 + vec2(0.0, -1.0));
-    test(p, c1 + vec2(1.0, 1.0));
-    test(p, c1 + vec2(-1.0, 1.0));
-    test(p, c1 + vec2(1.0, -1.0));
-    test(p, c1 + vec2(-1.0, -1.0));
+    if (!ringDone) {
+        vec2 c1 = gBestV;
+        test(p, c1 + vec2(1.0, 0.0));
+        test(p, c1 + vec2(-1.0, 0.0));
+        test(p, c1 + vec2(0.0, 1.0));
+        test(p, c1 + vec2(0.0, -1.0));
+        test(p, c1 + vec2(1.0, 1.0));
+        test(p, c1 + vec2(-1.0, 1.0));
+        test(p, c1 + vec2(1.0, -1.0));
+        test(p, c1 + vec2(-1.0, -1.0));
+    }
     vec2 c2 = gBestV;
     test(p, c2 + vec2(0.5, 0.0));
     test(p, c2 + vec2(-0.5, 0.0));
@@ -133,9 +150,5 @@ void main() {
         test(p, c3 + vec2(0.0, -0.25));
     }
 
-    // .w: the cost relative to the texture it was measured on; a real match costs
-    // far less than the patch's own contrast, a match of unrelated content about as much
-    float cost = sad(p, gBestV);
-    float norm = gPure / (gContrast + 0.006);
-    imageStore(uOut, id, vec4(gBestV, cost, norm));
+    imageStore(uOut, id, vec4(gBestV, gBestCost));
 }
