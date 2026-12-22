@@ -924,7 +924,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 prefs.lsfgModel4(), v -> setBool("lsfg4", v));
         ui.toggle(lsfg, "Performance mode", "Lighter shader set, recommended on phones. Cost: GPU, much lower than quality mode",
                 prefs.lsfgPerformance(), v -> setBool("lsfgPerf", v));
-        ui.toggle(lsfg, "FP16 shaders", "Used when both the GPU and the DLL support them. Cost: lowers GPU time and memory use",
+        ui.toggle(lsfg, "FP16 shaders", "Half-precision maths in LSFG where it does not change the picture. Turn off if LSFG shows artifacts. Cost: lowers GPU time",
                 prefs.allowFp16(), v -> setBool("fp16", v));
 
         LinearLayout builtin = ui.section(p, "Built-in generator");

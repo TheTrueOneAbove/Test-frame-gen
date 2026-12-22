@@ -72,7 +72,7 @@ struct Stats {
     int32_t width = 0;
     int32_t height = 0;
     int32_t upscaled = 0;          ///< upscaler mode of the last frame (0: none)
-    int32_t lsfgPaused = 0;        ///< 1 while LSFG is idle: the display can't show a generated frame
+    int32_t lsfgPaused = 0;        ///< 1: LSFG idle, the display can't show a generated frame; 2: paused, they come too late
 };
 
 class Engine {
@@ -257,6 +257,8 @@ private:
     bool lsfgSkip_ = false;       ///< the display can't show a generated frame: LSFG not run
     int lsfgRun_ = 0;             ///< frames generated since the last skip
     std::chrono::steady_clock::time_point lsfgIdleSince_{};
+    std::chrono::steady_clock::time_point lsfgLateUntil_{}; ///< generated frames come too late to be shown: LSFG not run
+    std::chrono::seconds lsfgLatePause_{10};
     bool fullResDemoted_ = false; ///< the governor dropped ZeroFG/Ghost/Extrap this session
     bool lsfgFailed_ = false;     ///< sticky until config changes
     std::string lsfgError_;

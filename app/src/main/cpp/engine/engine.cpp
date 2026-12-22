@@ -388,6 +388,7 @@ void Engine::renderLoop() {
             fullResDemoted_ = false;
             lsfgStep_ = 0;
             lsfgUpBlockedUntil_ = {};
+            lsfgLateUntil_ = {};
             presenter_->setPreRotate(cfg.preRotate);
             if (cfg.protectGame != active_.protectGame && !cfg.protectGame)
                 protectLevel_ = 0;
@@ -415,7 +416,7 @@ void Engine::renderLoop() {
             stats_.gpuMs = static_cast<float>(gpuMsEma_);
             stats_.activeBackend = activeBackend_;
             stats_.protectLevel = protectLevel_;
-            stats_.lsfgPaused = activeBackend_ == 1 && lsfgSkip_ ? 1 : 0;
+            stats_.lsfgPaused = activeBackend_ != 1 || !lsfgSkip_ ? 0 : Clock::now() < lsfgLateUntil_ ? 2 : 1;
             stats_.width = static_cast<int32_t>(backendW_);
             stats_.height = static_cast<int32_t>(backendH_);
             stats_.upscaled = sessionProcessor_ != Processor::Cpu ? presenter_->lastFrameUpscaled() : 0;
@@ -1222,7 +1223,10 @@ void Engine::processFrame() {
         // Pause after 1 s of that, resume at once.
         const bool idle = cfg.bypass || displayable(static_cast<int>(lsfg_.destSets.size()) + 1) <= 1;
         const auto nowIdle = Clock::now();
-        if (!idle) {
+        if (nowIdle < lsfgLateUntil_) {
+            lsfgIdleSince_ = {};
+            lsfgSkip_ = true;
+        } else if (!idle) {
             lsfgIdleSince_ = {};
             lsfgSkip_ = false;
         } else if (lsfgIdleSince_.time_since_epoch().count() == 0) {
@@ -1761,8 +1765,25 @@ void Engine::lsfgBudget() {
         int next = lsfgStep_ + 1;
         while (next <= 3 && !matters(next))
             next++;
-        if (next > 3)
+        if (next > 3) {
+            // Nothing lighter is left. While most real frames are shown without their generated ones,
+            // LSFG only takes GPU time from the game: pause it, then try again.
+            if (lsfgBehindRate_ <= 0.5) {
+                lsfgOverSince_ = {};
+            } else if (lsfgOverSince_.time_since_epoch().count() == 0) {
+                lsfgOverSince_ = now;
+            } else if (now - lsfgOverSince_ >= std::chrono::seconds(3)) {
+                const bool again = lsfgLateUntil_.time_since_epoch().count() != 0 &&
+                                   now - lsfgLateUntil_ < std::chrono::seconds(20);
+                lsfgLatePause_ = again ? std::min(lsfgLatePause_ * 2, std::chrono::seconds(60)) : std::chrono::seconds(10);
+                lsfgLateUntil_ = now + lsfgLatePause_;
+                lsfgStepAt_ = lsfgLateUntil_; // let the GPU time settle after the pause
+                lsfgStepWasUp_ = false;
+                LOGI("LSFG paused %d s: %.0f %% of generated frames came too late (GPU %.1f ms at %.0f fps)",
+                     static_cast<int>(lsfgLatePause_.count()), lsfgBehindRate_ * 100, gpuMsEma_, 1e9 / intervalNs_);
+            }
             return;
+        }
         if (lsfgOverSince_.time_since_epoch().count() == 0)
             lsfgOverSince_ = now;
         if (now - lsfgOverSince_ < std::chrono::seconds(2))
