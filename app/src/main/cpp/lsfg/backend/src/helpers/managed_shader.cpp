@@ -71,45 +71,16 @@ ManagedShaderBuilder& ManagedShaderBuilder::buffer(const lsvk::Buffer& buffer) {
 
 ManagedShader ManagedShaderBuilder::build(const lsvk::Vulkan& vk,
         const lsvk::DescriptorPool& pool, const lsvk::Shader& shader) const {
-    std::vector<lsvk::Barrier> barriers;
-    barriers.reserve(this->storageImages.size() + this->sampledImages.size());
-
+    std::vector<lsvk::ImageAccess> images;
+    images.reserve(this->storageImages.size() + this->sampledImages.size());
     for (const auto& img : this->sampledImages)
-        barriers.push_back({
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-            .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-            .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
-            .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-            .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .image = img.get().handle(),
-            .subresourceRange = {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .levelCount = 1,
-                .layerCount = 1
-            }
-        });
+        images.push_back({ .image = img.get().handle(), .write = false });
     for (const auto& img : this->storageImages)
-        barriers.push_back({
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-            .srcAccessMask = VK_ACCESS_SHADER_READ_BIT,
-            .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-            .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-            .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .image = img.get().handle(),
-            .subresourceRange = {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .levelCount = 1,
-                .layerCount = 1
-            }
-        });
+        images.push_back({ .image = img.get().handle(), .write = true });
 
     return {
         std::ref(shader),
-        std::move(barriers),
+        std::move(images),
         lsvk::DescriptorSet(vk, pool, shader,
             this->sampledImages,
             this->storageImages,
@@ -118,11 +89,6 @@ ManagedShader ManagedShaderBuilder::build(const lsvk::Vulkan& vk,
     };
 }
 
-void ManagedShader::dispatch(const lsvk::Vulkan& vk, const lsvk::CommandBuffer& cmd,
-        VkExtent2D extent) const {
-    cmd.dispatch(vk, this->shader,
-        this->descriptorSet,
-        this->barriers,
-        extent.width, extent.height, 1
-    );
+void ManagedShader::dispatch(const lsvk::CommandBuffer& cmd, VkExtent2D extent) const {
+    cmd.dispatch(this->shader, this->descriptorSet, this->images, extent.width, extent.height, 1);
 }

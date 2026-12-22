@@ -119,6 +119,7 @@ namespace {
             uint32_t id{};
             uint32_t gx{}, gy{};
             std::array<std::optional<lsvk::DescriptorSet>, 2> sets;
+            std::array<std::vector<lsvk::ImageAccess>, 2> images; // what the pass reads and writes
         };
 
         const lsvk::Vulkan& vk;
@@ -136,7 +137,9 @@ namespace {
         std::deque<Step> steps;
         std::deque<Step> generation; // one 404 step per slot
 
-        std::vector<lsvk::CommandBuffer> cmdbufs;
+        // command buffers per frame parity, recorded at first use
+        std::array<std::vector<lsvk::CommandBuffer>, 2> batches;
+        [[nodiscard]] std::vector<lsvk::CommandBuffer> record() const;
         lsvk::Fence fence;
         size_t fidx{0};
         bool submitted{false};
@@ -222,10 +225,17 @@ namespace {
             for (auto& image : pair)
                 image = img(flowSize(1), RGBA8);
 
-        std::vector<std::array<const lsvk::Image*, 8>> scr(levels + 2);
-        for (uint32_t s = 0; s < levels + 2; s++)
-            for (auto& image : scr.at(s))
+        // scratch images, created at first use. Each flow chain (3 stages, 2 directions) has its own
+        // set, so chains that don't need each other's results can run at the same time.
+        std::array<std::vector<std::array<const lsvk::Image*, 8>>, 6> scratch;
+        for (auto& set : scratch)
+            set.resize(levels + 2);
+        const auto scr = [&](uint32_t chain, uint32_t s, uint32_t k) {
+            auto& image = scratch.at(chain).at(s).at(k);
+            if (!image)
                 image = img(flowSize(s + 1), RGBA8);
+            return image;
+        };
 
         std::vector<const lsvk::Image*> af(levels), ab(levels),
             c1f(levels), c1b(levels), c2f(levels), c2b(levels);
@@ -262,12 +272,11 @@ namespace {
             const VkExtent2D e = flowScaled(f);
             return std::array{ divCeil(e.width, 8), divCeil(e.height, 8) };
         };
-        const auto s4 = [&](uint32_t s, uint32_t k) {
-            const auto& r = scr.at(s);
-            return Images{ r.at(k), r.at(k + 1), r.at(k + 2), r.at(k + 3) };
+        const auto s4 = [&](uint32_t s, uint32_t k, uint32_t chain = 0) {
+            return Images{ scr(chain, s, k), scr(chain, s, k + 1), scr(chain, s, k + 2), scr(chain, s, k + 3) };
         };
-        const auto s2 = [&](uint32_t s, uint32_t k) {
-            return Images{ scr.at(s).at(k), scr.at(s).at(k + 1) };
+        const auto s2 = [&](uint32_t s, uint32_t k, uint32_t chain = 0) {
+            return Images{ scr(chain, s, k), scr(chain, s, k + 1) };
         };
         const auto f4 = [&](uint32_t p, uint32_t l) {
             const auto& f = feat.at(p).at(l);
@@ -331,15 +340,15 @@ namespace {
                 };
                 const auto& aOut = dir == 0 ? af : ab;
                 const lsvk::Image* aCoarse = coarser ? aOut.at(i + 1) : nullptr;
-                const Images s3{ scr.at(i + 1)[0], scr.at(i + 1)[1], scr.at(i + 1)[2] };
+                const Images s3{ scr(dir, i + 1, 0), scr(dir, i + 1, 1), scr(dir, i + 1, 2) };
                 add(405, ax, [&](uint32_t cur) { return StepImages{ cat({ xy(cur), { aCoarse } }), s3 }; });
-                add(406, bx, [&](uint32_t) { return StepImages{ s3, s4(i + 2, 0) }; });
-                add(407, bx, [&](uint32_t) { return StepImages{ s4(i + 2, 0), s4(i + 2, 4) }; });
-                add(408, bx, [&](uint32_t) { return StepImages{ s4(i + 2, 4), s4(i + 2, 0) }; });
-                add(409, bx, [&](uint32_t) { return StepImages{ s4(i + 2, 0), s4(i + 2, 4) }; });
-                add(432, ax, [&](uint32_t) { return StepImages{ s4(i + 2, 4), s4(i + 1, 0) }; });
+                add(406, bx, [&](uint32_t) { return StepImages{ s3, s4(i + 2, 0, dir) }; });
+                add(407, bx, [&](uint32_t) { return StepImages{ s4(i + 2, 0, dir), s4(i + 2, 4, dir) }; });
+                add(408, bx, [&](uint32_t) { return StepImages{ s4(i + 2, 4, dir), s4(i + 2, 0, dir) }; });
+                add(409, bx, [&](uint32_t) { return StepImages{ s4(i + 2, 0, dir), s4(i + 2, 4, dir) }; });
+                add(432, ax, [&](uint32_t) { return StepImages{ s4(i + 2, 4, dir), s4(i + 1, 0, dir) }; });
                 add(410, ax, [&](uint32_t) {
-                    return StepImages{ cat({ s4(i + 1, 0), { aCoarse } }), { aOut.at(i) } };
+                    return StepImages{ cat({ s4(i + 1, 0, dir), { aCoarse } }), { aOut.at(i) } };
                 });
             }
             if (i < B_LEVELS) {
@@ -351,14 +360,14 @@ namespace {
                     const auto& bOut = dir == 0 ? bf : bb;
                     const lsvk::Image* bCoarse = i + 1 < B_LEVELS ? bOut.at(i + 1) : nullptr;
                     add(411, ax, [&](uint32_t cur) {
-                        return StepImages{ cat({ xy(cur), { bCoarse } }), s4(i + 1, 0) };
+                        return StepImages{ cat({ xy(cur), { bCoarse } }), s4(i + 1, 0, 2 + dir) };
                     });
-                    add(412, bx, [&](uint32_t) { return StepImages{ s4(i + 1, 0), s4(i + 2, 0) }; });
-                    add(413, bx, [&](uint32_t) { return StepImages{ s4(i + 2, 0), s4(i + 2, 4) }; });
-                    add(414, bx, [&](uint32_t) { return StepImages{ s4(i + 2, 4), s4(i + 2, 0) }; });
-                    add(432, ax, [&](uint32_t) { return StepImages{ s4(i + 2, 0), s4(i + 1, 0) }; });
+                    add(412, bx, [&](uint32_t) { return StepImages{ s4(i + 1, 0, 2 + dir), s4(i + 2, 0, 2 + dir) }; });
+                    add(413, bx, [&](uint32_t) { return StepImages{ s4(i + 2, 0, 2 + dir), s4(i + 2, 4, 2 + dir) }; });
+                    add(414, bx, [&](uint32_t) { return StepImages{ s4(i + 2, 4, 2 + dir), s4(i + 2, 0, 2 + dir) }; });
+                    add(432, ax, [&](uint32_t) { return StepImages{ s4(i + 2, 0, 2 + dir), s4(i + 1, 0, 2 + dir) }; });
                     add(415, ax, [&](uint32_t) {
-                        return StepImages{ cat({ s4(i + 1, 0), { bCoarse } }), { bOut.at(i) } };
+                        return StepImages{ cat({ s4(i + 1, 0, 2 + dir), { bCoarse } }), { bOut.at(i) } };
                     });
                 }
             }
@@ -375,17 +384,17 @@ namespace {
                 const lsvk::Image* c1Coarse = coarser ? c1Out.at(i + 1) : nullptr;
                 const lsvk::Image* c2Coarse = coarser ? c2Out.at(i + 1) : nullptr;
                 add(422, ax, [&](uint32_t cur) {
-                    return StepImages{ cat({ xy(cur), { aOut.at(i), bHere } }), s2(i + 1, 0) };
+                    return StepImages{ cat({ xy(cur), { aOut.at(i), bHere } }), s2(i + 1, 0, 4 + dir) };
                 });
-                add(423, bx, [&](uint32_t) { return StepImages{ s2(i + 1, 0), s2(i + 2, 0) }; });
-                add(424, bx, [&](uint32_t) { return StepImages{ s2(i + 2, 0), s2(i + 2, 2) }; });
-                add(425, bx, [&](uint32_t) { return StepImages{ s2(i + 2, 2), s2(i + 2, 0) }; });
+                add(423, bx, [&](uint32_t) { return StepImages{ s2(i + 1, 0, 4 + dir), s2(i + 2, 0, 4 + dir) }; });
+                add(424, bx, [&](uint32_t) { return StepImages{ s2(i + 2, 0, 4 + dir), s2(i + 2, 2, 4 + dir) }; });
+                add(425, bx, [&](uint32_t) { return StepImages{ s2(i + 2, 2, 4 + dir), s2(i + 2, 0, 4 + dir) }; });
                 add(432, ax, [&](uint32_t) {
-                    return StepImages{ { scr.at(i + 2)[0], scr.at(i + 2)[1], nullptr, nullptr },
-                                       { scr.at(i + 1)[0], scr.at(i + 1)[1], nullptr, nullptr } };
+                    return StepImages{ { scr(4 + dir, i + 2, 0), scr(4 + dir, i + 2, 1), nullptr, nullptr },
+                                       { scr(4 + dir, i + 1, 0), scr(4 + dir, i + 1, 1), nullptr, nullptr } };
                 });
                 add(426, ax, [&](uint32_t) {
-                    return StepImages{ cat({ s2(i + 1, 0), { c1Coarse, c2Coarse } }),
+                    return StepImages{ cat({ s2(i + 1, 0, 4 + dir), { c1Coarse, c2Coarse } }),
                                        { c1Out.at(i), c2Out.at(i) } };
                 });
             }
@@ -443,16 +452,17 @@ namespace {
                 std::vector<ls::R<const lsvk::Image>> sampled, storage;
                 for (const auto* im : d.bound.at(p).sampled) sampled.emplace_back(*im);
                 for (const auto* im : d.bound.at(p).storage) storage.emplace_back(*im);
+                for (const auto* im : d.bound.at(p).sampled)
+                    step.images.at(p).push_back({ .image = im->handle(), .write = false });
+                for (const auto* im : d.bound.at(p).storage)
+                    if (im != zeroStorage) // unused outputs land there: nobody reads it
+                        step.images.at(p).push_back({ .image = im->handle(), .write = true });
                 step.sets.at(p).emplace(vk, *this->pool, this->shader(d.id),
                     sampled, storage, samplers, ubos);
             }
         };
         for (const auto& d : descs) build(this->steps, d, this->buffers.front());
         for (size_t s = 0; s < count; s++) build(this->generation, gen.at(s), this->buffers.at(s + 1));
-
-        this->cmdbufs.reserve(count + 1);
-        for (size_t i = 0; i < count + 1; i++)
-            this->cmdbufs.emplace_back(vk);
 
         // --- initialize every image to zero in GENERAL layout ------------------
         std::vector<lsvk::Barrier> barriers;
@@ -506,13 +516,11 @@ namespace {
             this->times.at(i) = static_cast<float>(static_cast<double>(t.at(i + 1) - t.at(i)) * this->tickNs / 1e6);
     }
 
-    void Lsfg4Context::scheduleFrames() {
-        // wait for the previous batch (its command buffers are re-recorded below)
-        if (this->submitted && !this->fence.wait(this->vk, 2'000'000'000ULL)) // see Lsfg31Context::waitLast
-            throw ls::error("Timeout waiting for LSFG 4 frame generation");
-        if (this->submitted && this->queries != VK_NULL_HANDLE)
-            this->readTimes();
-        this->fence.reset(this->vk);
+    std::vector<lsvk::CommandBuffer> Lsfg4Context::record() const {
+        std::vector<lsvk::CommandBuffer> cmdbufs;
+        cmdbufs.reserve(this->generation.size() + 1);
+        for (size_t i = 0; i < this->generation.size() + 1; i++)
+            cmdbufs.emplace_back(this->vk);
 
         const auto stamp = [&](VkCommandBuffer cb, uint32_t q) {
             if (this->queries != VK_NULL_HANDLE)
@@ -528,21 +536,12 @@ namespace {
         };
 
         const auto cur = static_cast<size_t>(this->fidx & 1);
-        const auto record = [&](VkCommandBuffer cb, const Step& step) {
-            const auto& sh = this->shader(step.id);
-            this->vk.df().CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, sh.pipeline());
-            this->vk.df().CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE,
-                sh.pipelinelayout(), 0, 1, &step.sets.at(cur)->handle(), 0, nullptr);
-            this->vk.df().CmdDispatch(cb, step.gx, step.gy, 1);
-            // every pass reads what an earlier one wrote: a global barrier is simplest
-            memoryBarrier(this->vk, cb,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+        const auto dispatch = [&](const lsvk::CommandBuffer& cb, const Step& step) {
+            cb.dispatch(this->shader(step.id), *step.sets.at(cur), step.images.at(cur), step.gx, step.gy, 1);
         };
 
         // pre-pass: pyramid, features, UI mask, flow
-        const auto& pre = this->cmdbufs.at(0);
+        const auto& pre = cmdbufs.at(0);
         pre.begin(this->vk);
         // the host's copy into the source image happened in an earlier submission
         memoryBarrier(this->vk, pre.handle(),
@@ -554,30 +553,46 @@ namespace {
         stamp(pre.handle(), 0);
         for (size_t i = 0; i < this->steps.size(); i++) {
             const auto& step = this->steps.at(i);
-            record(pre.handle(), step);
+            dispatch(pre, step);
             const bool end = i + 1 == this->steps.size() || stage(this->steps.at(i + 1).id) != stage(step.id);
-            if (end) // stages run in order, each once
+            if (end) { // stages run in order, each once
+                pre.flush(this->vk);
                 stamp(pre.handle(), stage(step.id) + 1);
+            }
         }
         pre.end(this->vk);
-        pre.submit(this->vk, VK_NULL_HANDLE);
 
         // one generation pass per generated frame
         for (size_t i = 0; i < this->generation.size(); i++) {
-            const auto& cmdbuf = this->cmdbufs.at(i + 1);
-            const bool last = i == this->generation.size() - 1;
+            const auto& cmdbuf = cmdbufs.at(i + 1);
             cmdbuf.begin(this->vk);
-            record(cmdbuf.handle(), this->generation.at(i));
-            if (last)
+            dispatch(cmdbuf, this->generation.at(i));
+            cmdbuf.flush(this->vk);
+            if (i == this->generation.size() - 1) {
                 stamp(cmdbuf.handle(), kQueries - 1);
-            if (last) // make the outputs visible to whatever the host does next
+                // make the outputs visible to whatever the host does next
                 memoryBarrier(this->vk, cmdbuf.handle(),
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                     VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+            }
             cmdbuf.end(this->vk);
-            cmdbuf.submit(this->vk, last ? this->fence.handle() : VK_NULL_HANDLE);
         }
+        return cmdbufs;
+    }
+
+    void Lsfg4Context::scheduleFrames() {
+        // wait for the previous batch (its images are written again below)
+        if (this->submitted && !this->fence.wait(this->vk, 2'000'000'000ULL)) // see Lsfg31Context::waitLast
+            throw ls::error("Timeout waiting for LSFG 4 frame generation");
+        if (this->submitted && this->queries != VK_NULL_HANDLE)
+            this->readTimes();
+        this->fence.reset(this->vk);
+
+        auto& batch = this->batches.at(this->fidx % this->batches.size());
+        if (batch.empty())
+            batch = this->record();
+        lsvk::CommandBuffer::submit(this->vk, batch, this->fence.handle());
 
         this->submitted = true;
         this->fidx++;

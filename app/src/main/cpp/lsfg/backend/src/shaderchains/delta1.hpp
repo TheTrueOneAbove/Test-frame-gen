@@ -39,9 +39,8 @@ namespace lsfgvk::backend {
         void prepare(std::vector<VkImage>& images) const;
 
         /// render the gamma shaderchain
-        /// @param vk the vulkan instance
         /// @param cmd command buffer
-        void render(const lsvk::Vulkan& vk, const lsvk::CommandBuffer& cmd) const;
+        void render(const lsvk::CommandBuffer& cmd) const;
 
         /// get the first generated image
         /// @return image

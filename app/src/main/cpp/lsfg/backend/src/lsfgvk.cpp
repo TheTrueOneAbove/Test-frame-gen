@@ -113,7 +113,10 @@ namespace lsfgvk::backend {
         size_t fidx{0}; // real frame index
         bool submitted{false}; // the fence has a batch to signal
 
-        std::vector<lsvk::CommandBuffer> cmdbufs;
+        // command buffers per frame index, recorded at first use: the frame history has 2 images,
+        // the feature histories 2 or 3, so the bindings repeat every 6 frames
+        std::array<std::vector<lsvk::CommandBuffer>, 6> batches;
+        [[nodiscard]] std::vector<lsvk::CommandBuffer> record() const;
         lsvk::Fence cmdbufFence;
 
         Ctx ctx;
@@ -285,9 +288,11 @@ Instance::Instance(VkPhysicalDevice physdev, VkDevice device, VkQueue queue,
     if (!fp16 && !backend::hasShaderSet(resources, false))
         throw backend::error("The imported shaders need FP16 support, which this GPU lacks");
 
+    DeviceFeatures wanted = features;
+    wanted.relaxed = allowLowPrecision && features.fp16;
     try {
         this->m_impl = std::make_unique<InstanceImpl>(physdev, device, queue, queueFamily,
-            features, resources, fp16, performance, cacheFile);
+            wanted, resources, fp16, performance, cacheFile);
     } catch (const std::exception& e) {
         if (!fp16)
             throw backend::error("Unable to build LSFG shaders", e);
@@ -421,7 +426,6 @@ Lsfg31Context::Lsfg31Context(const InstanceImpl& instance,
         sourceImages(createSourceImages(instance.getVulkan(), extent)),
         destImages(createDestImages(instance.getVulkan(), extent, count)),
         blackImage(instance.getVulkan(), VkExtent2D{ .width = 4, .height = 4 }),
-        cmdbufs(createCommandBuffers(instance.getVulkan(), count + 1)),
         cmdbufFence(instance.getVulkan()),
         ctx(createCtx(instance, extent, flow, perf, count)),
         mipmaps(ctx, sourceImages),
@@ -594,44 +598,51 @@ void Instance::skipFrame(Context& context) { // NOLINT (static)
     context.skipFrame();
 }
 
-void Lsfg31Context::scheduleFrames() {
-    // wait for previous batch (its command buffers are re-recorded below)
-    this->waitLast();
-    this->cmdbufFence.reset(this->ctx.vk);
+std::vector<lsvk::CommandBuffer> Lsfg31Context::record() const {
+    auto cmdbufs = createCommandBuffers(this->ctx.vk, this->destImages.size() + 1);
 
     // pre-pass
-    const auto& pre = this->cmdbufs.at(0);
+    const auto& pre = cmdbufs.at(0);
     pre.begin(ctx.vk);
-    this->mipmaps.render(ctx.vk, pre, this->fidx);
+    this->mipmaps.render(pre, this->fidx);
     for (size_t i = 0; i < 7; ++i) {
-        this->alpha0.at(6 - i).render(ctx.vk, pre);
-        this->alpha1.at(6 - i).render(ctx.vk, pre, this->fidx);
+        this->alpha0.at(6 - i).render(pre);
+        this->alpha1.at(6 - i).render(pre, this->fidx);
     }
-    this->beta0.render(ctx.vk, pre, this->fidx);
-    this->beta1.render(ctx.vk, pre);
+    this->beta0.render(pre, this->fidx);
+    this->beta1.render(pre);
     pre.end(ctx.vk);
-    pre.submit(this->ctx.vk, VK_NULL_HANDLE);
 
     // main passes, one per generated frame
     for (size_t i = 0; i < this->destImages.size(); i++) {
-        const auto& cmdbuf = this->cmdbufs.at(i + 1);
+        const auto& cmdbuf = cmdbufs.at(i + 1);
         cmdbuf.begin(ctx.vk);
 
         const auto& pass = this->passes.at(i);
         for (size_t j = 0; j < 7; j++) {
-            pass.gamma0.at(j).render(ctx.vk, cmdbuf, this->fidx);
-            pass.gamma1.at(j).render(ctx.vk, cmdbuf);
+            pass.gamma0.at(j).render(cmdbuf, this->fidx);
+            pass.gamma1.at(j).render(cmdbuf);
 
             if (j < 4) continue;
-            pass.delta0.at(j - 4).render(ctx.vk, cmdbuf, this->fidx);
-            pass.delta1.at(j - 4).render(ctx.vk, cmdbuf);
+            pass.delta0.at(j - 4).render(cmdbuf, this->fidx);
+            pass.delta1.at(j - 4).render(cmdbuf);
         }
-        pass.generate->render(ctx.vk, cmdbuf, this->fidx);
-
+        pass.generate->render(cmdbuf, this->fidx);
         cmdbuf.end(ctx.vk);
-        cmdbuf.submit(this->ctx.vk,
-            i == this->destImages.size() - 1 ? this->cmdbufFence.handle() : VK_NULL_HANDLE);
     }
+    return cmdbufs;
+}
+
+void Lsfg31Context::scheduleFrames() {
+    // wait for the previous batch (its images are written again below)
+    this->waitLast();
+    this->cmdbufFence.reset(this->ctx.vk);
+
+    // the passes only depend on which history images hold the last frames: record each case once
+    auto& batch = this->batches.at(this->fidx % this->batches.size());
+    if (batch.empty())
+        batch = this->record();
+    lsvk::CommandBuffer::submit(this->ctx.vk, batch, this->cmdbufFence.handle());
 
     this->submitted = true;
     this->fidx++;

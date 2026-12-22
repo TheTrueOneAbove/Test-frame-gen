@@ -68,7 +68,7 @@ void Delta0::prepare(std::vector<VkImage>& images) const {
         images.push_back(img.handle());
 }
 
-void Delta0::render(const lsvk::Vulkan& vk, const lsvk::CommandBuffer& cmd, size_t idx) const {
-    this->sets0.at(idx % this->sets0.size()).dispatch(vk, cmd, dispatchExtent);
-    this->sets1.at(idx % this->sets1.size()).dispatch(vk, cmd, dispatchExtent);
+void Delta0::render(const lsvk::CommandBuffer& cmd, size_t idx) const {
+    this->sets0.at(idx % this->sets0.size()).dispatch(cmd, dispatchExtent);
+    this->sets1.at(idx % this->sets1.size()).dispatch(cmd, dispatchExtent);
 }

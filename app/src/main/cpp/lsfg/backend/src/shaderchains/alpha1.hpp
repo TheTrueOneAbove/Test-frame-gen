@@ -30,10 +30,9 @@ namespace lsfgvk::backend {
         void prepare(std::vector<VkImage>& images) const;
 
         /// render the alpha shaderchain
-        /// @param vk the vulkan instance
         /// @param cmd command buffer
         /// @param idx frame index
-        void render(const lsvk::Vulkan& vk, const lsvk::CommandBuffer& cmd, size_t idx) const;
+        void render(const lsvk::CommandBuffer& cmd, size_t idx) const;
 
         /// get the generated images
         /// @return vector of images

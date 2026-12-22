@@ -64,6 +64,7 @@ namespace lsfgvk::backend {
         bool memoryModelDeviceScope{};
         bool subgroupCompute{};
         uint32_t subgroupOps{};
+        bool relaxed{}; ///< run translated shaders in half precision where safe (set by Instance)
     };
 
     /// image handles exposed to the host

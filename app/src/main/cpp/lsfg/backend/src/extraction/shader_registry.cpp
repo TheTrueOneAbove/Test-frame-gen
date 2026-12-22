@@ -2,6 +2,7 @@
 // Ported from lsfg-vk (lsfg-vk-backend/src/extraction/shader_registry.cpp).
 
 #include "shader_registry.hpp"
+#include "relax_precision.hpp"
 #include "lsfg-vk-common/helpers/errors.hpp"
 #include "lsfg-vk-common/vulkan/shader.hpp"
 #include "lsfg-vk-common/vulkan/vulkan.hpp"
@@ -300,6 +301,14 @@ namespace {
             }
             i += wc;
         }
+
+        if (f.relaxed) {
+            std::vector<uint32_t> w(data.size() / 4);
+            std::memcpy(w.data(), data.data(), data.size());
+            w = relaxPrecision(w);
+            data.resize(w.size() * 4);
+            std::memcpy(data.data(), w.data(), data.size());
+        }
         return data;
     }
 
@@ -492,7 +501,7 @@ ShaderRegistry backend::buildShaderRegistry(const lsvk::Vulkan& vk, bool fp16, b
                 }
             },
             .lsfg4 = buildLsfg4(vk, resources, features),
-            .is_fp16 = fp16,
+            .is_fp16 = fp16 || features.relaxed,
             .is_perf = false
         };
     }
@@ -535,7 +544,7 @@ ShaderRegistry backend::buildShaderRegistry(const lsvk::Vulkan& vk, bool fp16, b
             }
         },
         .lsfg4 = buildLsfg4(vk, resources, features),
-        .is_fp16 = fp16,
+        .is_fp16 = fp16 || features.relaxed,
         .is_perf = true
     };
 }

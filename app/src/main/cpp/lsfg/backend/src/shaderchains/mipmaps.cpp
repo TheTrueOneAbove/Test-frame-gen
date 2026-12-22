@@ -48,6 +48,6 @@ void Mipmaps::prepare(std::vector<VkImage>& images) const {
         images.push_back(img.handle());
 }
 
-void Mipmaps::render(const lsvk::Vulkan& vk, const lsvk::CommandBuffer& cmd, size_t idx) const {
-    this->sets.at(idx % 2).dispatch(vk, cmd, this->dispatchExtent);
+void Mipmaps::render(const lsvk::CommandBuffer& cmd, size_t idx) const {
+    this->sets.at(idx % 2).dispatch(cmd, this->dispatchExtent);
 }
