@@ -47,8 +47,11 @@ void VsyncTracker::onFrame(int64_t frameTimeNanos, void* data) {
     self->last_.store(frameTimeNanos);
     if (self->running_.load()) {
         AChoreographer* ch = AChoreographer_getInstance();
+        // once the display reports its exact period, ~20 looks a second keep the phase: no need to
+        // wake up for every vsync
         if (ch != nullptr)
-            AChoreographer_postFrameCallback64(ch, &VsyncTracker::onFrame, self);
+            AChoreographer_postFrameCallbackDelayed64(ch, &VsyncTracker::onFrame, self,
+                                                      self->period_.load() > 0 ? 45 : 0);
     }
 }
 
