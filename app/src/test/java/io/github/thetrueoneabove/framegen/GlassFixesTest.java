@@ -91,12 +91,13 @@ public class GlassFixesTest {
     public void glassFollowsBackdropAndHasNoEdgeFringe() throws Exception {
         Activity act = Robolectric.buildActivity(Activity.class).setup().get();
         act.setTheme(R.style.AppTheme);
+        new Prefs(act).putBool("liquidGlass", true); // the lens is opt-in, and only on floating chrome
         GlassHost host = new GlassHost(act);
         Solid bg = new Solid();
         host.setBackdrop(bg);
         FrameLayout page = new FrameLayout(act);
         View card = new View(act);
-        card.setBackground(Glass.panel(act, 24, Glass.Style.CARD));
+        card.setBackground(Glass.panel(act, 24, Glass.Style.FLOATING));
         // flush against the right and bottom window edges, where the backdrop used to end
         page.addView(card, new FrameLayout.LayoutParams(400, 300, Gravity.BOTTOM | Gravity.END));
         host.addView(page, new FrameLayout.LayoutParams(-1, -1));
