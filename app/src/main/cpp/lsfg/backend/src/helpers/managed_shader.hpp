@@ -15,30 +15,27 @@
 
 namespace lsfgvk::backend {
 
-    /// managed shader handling dispatch and barriers
+    /// managed shader: a pass with its descriptor set and the images it touches
     /// this class is NOT memory-safe
     class ManagedShader {
         friend class ManagedShaderBuilder;
     public:
         /// dispatch the managed shader
-        /// @param vk the vulkan instance
         /// @param cmd command buffer to use
         /// @param extent dispatch size
-        /// @throws ls::vulkan_error on failure
-        void dispatch(const lsvk::Vulkan& vk,
-            const lsvk::CommandBuffer& cmd, VkExtent2D extent) const;
+        void dispatch(const lsvk::CommandBuffer& cmd, VkExtent2D extent) const;
     private:
         ls::R<const lsvk::Shader> shader;
 
-        std::vector<lsvk::Barrier> barriers;
+        std::vector<lsvk::ImageAccess> images; // what the pass reads and writes
         lsvk::DescriptorSet descriptorSet;
 
         // simple move constructor
         ManagedShader(ls::R<const lsvk::Shader> shader,
-                std::vector<lsvk::Barrier> barriers,
+                std::vector<lsvk::ImageAccess> images,
                 lsvk::DescriptorSet descriptorSet) :
             shader(shader),
-            barriers(std::move(barriers)),
+            images(std::move(images)),
             descriptorSet(std::move(descriptorSet)) {
         }
     };

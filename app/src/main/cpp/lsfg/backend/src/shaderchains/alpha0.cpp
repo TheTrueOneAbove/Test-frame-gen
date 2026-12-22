@@ -66,8 +66,8 @@ void Alpha0::prepare(std::vector<VkImage>& images) const {
         images.push_back(image.handle());
 }
 
-void Alpha0::render(const lsvk::Vulkan& vk, const lsvk::CommandBuffer& cmd) const {
-    this->sets.at(0).dispatch(vk, cmd, this->dispatchExtent0);
-    this->sets.at(1).dispatch(vk, cmd, this->dispatchExtent0);
-    this->sets.at(2).dispatch(vk, cmd, this->dispatchExtent1);
+void Alpha0::render(const lsvk::CommandBuffer& cmd) const {
+    this->sets.at(0).dispatch(cmd, this->dispatchExtent0);
+    this->sets.at(1).dispatch(cmd, this->dispatchExtent0);
+    this->sets.at(2).dispatch(cmd, this->dispatchExtent1);
 }

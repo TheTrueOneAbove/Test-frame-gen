@@ -202,6 +202,7 @@ int main(int argc, char** argv) {
         std::printf("limiting SPIR-V to 0x%x\n", f.maxSpirv);
     }
     if (const char* dumpDir = std::getenv("FG_DUMP_PREPARED")) {
+        f.relaxed = std::getenv("FG_FP32") == nullptr;
         for (const auto& [id, code] : resources) {
             try {
                 // the registry passes base shader ids: fp32 resource = base (+23 perf) + 98
@@ -279,7 +280,7 @@ int main(int argc, char** argv) {
         std::unique_ptr<lsfgvk::backend::Instance> inst;
         try {
             inst = std::make_unique<lsfgvk::backend::Instance>(ctx.phys, ctx.device, ctx.queue, ctx.family, f,
-                resources, std::getenv("FG_FP16") != nullptr, perf, std::nullopt);
+                resources, std::getenv("FG_FP32") == nullptr, perf, std::nullopt);
         } catch (const std::exception& e) {
             std::printf("[%s] INSTANCE FAILED: %s\n", perf ? "performance" : "quality", e.what());
             ok = false;
@@ -290,9 +291,10 @@ int main(int argc, char** argv) {
         for (const bool m4 : {false, true}) {
         if (m4 && !inst->hasLsfg4()) continue;
         const float flow = std::getenv("FG_FLOW") ? float(std::atof(std::getenv("FG_FLOW"))) : 0.75F;
-        auto& lctx = inst->openContext(W, H, flow, 1, m4);
         const char* name = !m4 ? (perf ? "3.1 performance" : "3.1 quality")
                                : (perf ? "4 performance" : "4 quality");
+        if (const char* only = std::getenv("FG_ONLY"); only && std::strcmp(only, name) != 0) continue; // run one mode
+        auto& lctx = inst->openContext(W, H, flow, 1, m4);
         if (m4 && !inst->isLsfg4(lctx)) {
             std::printf("[%s] LSFG 4 context failed, fell back to 3.1\n", name);
             ok = false;

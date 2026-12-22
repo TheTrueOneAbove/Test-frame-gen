@@ -51,6 +51,6 @@ Generate::Generate(const Ctx& ctx, size_t idx,
     this->dispatchExtent = backend::add_shift_extent(ctx.sourceExtent, 15, 4);
 }
 
-void Generate::render(const lsvk::Vulkan& vk, const lsvk::CommandBuffer& cmd, size_t idx) const {
-    this->sets.at(idx % 2).dispatch(vk, cmd, this->dispatchExtent);
+void Generate::render(const lsvk::CommandBuffer& cmd, size_t idx) const {
+    this->sets.at(idx % 2).dispatch(cmd, this->dispatchExtent);
 }
