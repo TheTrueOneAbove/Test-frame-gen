@@ -11,6 +11,7 @@
 #include "vsync.hpp"
 
 #include <lsfg-vk-backend/lsfgvk.hpp>
+#include <android/thermal.h>
 #include <zerofg/zerofg.h>
 
 #include <android/native_window.h>
@@ -51,6 +52,7 @@ struct Config {
     bool lsfgModel4 = false;       ///< LSFG 4 model (Lossless Scaling 3.3+), falls back to 3.1
     bool allowFp16 = true;         ///< LSFG fp16 shaders when supported
     float builtinFlowScale = 0.25F;///< built-in motion grid scale (0.1 .. 0.5)
+    int32_t zeroFgFlow = 0;        ///< ZeroFG motion size: 0 auto (1/8 while the phone is hot), 1..3 = 1/2, 1/4, 1/8
     bool adaptive = true;          ///< built-in: limit multiplier to display rate
     bool preRotate = true;         ///< swapchain pre-rotation
     bool vsyncAlign = true;        ///< align submits to vsync phase
@@ -181,6 +183,7 @@ private:
     bool outputAttached() const;
     void updateEffective();
     void governor();
+    void zeroFgHeat();
     void setProtectLevel(int level);
     void lsfgBudget();
     void setLsfgStep(int step, double budgetMs);
@@ -263,6 +266,9 @@ private:
     std::chrono::steady_clock::time_point lsfgIdleSince_{};
     std::chrono::steady_clock::time_point lsfgLateUntil_{}; ///< generated frames come too late to be shown: LSFG not run
     std::chrono::seconds lsfgLatePause_{10};
+    AThermalManager* thermal_ = nullptr;
+    bool zeroFgHot_ = false;      ///< auto ZeroFG flow is eased to 1/8 until the phone cools
+    std::chrono::steady_clock::time_point heatCheckAt_{};
     bool fullResDemoted_ = false; ///< the governor dropped ZeroFG/Ghost/Extrap this session
     bool lsfgFailed_ = false;     ///< sticky until config changes
     std::string lsfgError_;

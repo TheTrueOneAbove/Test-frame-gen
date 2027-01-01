@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-or-later
+// From ZeroFG 1.3.0 (https://github.com/ZeroFGLabs/ZeroFG), modified for Hyperframe: Resize takes a flow level.
 #pragma once
 
 #include <memory>
@@ -23,6 +25,9 @@ class AlgorithmContext {
   // the sequences and the geometry). The engine then records only what depends on the phase: the per-pair work (the flow) is the
   // last record's. Cleared after the call.
   virtual void SetPairRepeat(bool /*repeat*/) {}
+
+  // Interpolator::Resize's flow_level, for the next Resize.
+  virtual void SetFlowLevel(uint32_t /*level*/) {}
 };
 
 // ReallyZero, the dense flow (Mode::kReallyZero): one context whatever the frame context index.

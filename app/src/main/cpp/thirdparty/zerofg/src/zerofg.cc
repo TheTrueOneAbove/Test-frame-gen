@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-or-later
+// From ZeroFG 1.3.0 (https://github.com/ZeroFGLabs/ZeroFG), modified for Hyperframe: Resize takes a flow level.
 #include "zerofg/zerofg.h"
 
 #include <cmath>
@@ -80,11 +82,13 @@ Interpolator::~Interpolator() = default;
 
 Status Interpolator::Resize(uint32_t width, uint32_t height,
                             VkFormat input_format,
-                            VkFormat output_format) {
+                            VkFormat output_format,
+                            uint32_t flow_level) {
   if (contexts_.empty()) {
     return Status::kInvalidArgument;
   }
   for (const auto& context : contexts_) {
+    context->SetFlowLevel(flow_level);
     const Status status =
         context->Resize(width, height, input_format, output_format);
     if (status != Status::kSuccess) {

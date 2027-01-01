@@ -109,7 +109,7 @@ JNI_FN(void, nativeSetConfig)(JNIEnv*, jclass, jlong h, jint backend, jint multi
                               jfloat builtinFlowScale, jboolean adaptive, jboolean preRotate,
                               jboolean vsyncAlign, jboolean bypass, jint processor,
                               jboolean protectGame, jint upscaler, jint aa, jfloat sharpness,
-                              jboolean lsfgModel4, jfloat vibrance) {
+                              jboolean lsfgModel4, jfloat vibrance, jint zeroFgFlow) {
     fg::Config c{};
     c.backend = static_cast<fg::Backend>(backend);
     c.multiplier = multiplier;
@@ -118,6 +118,7 @@ JNI_FN(void, nativeSetConfig)(JNIEnv*, jclass, jlong h, jint backend, jint multi
     c.lsfgModel4 = lsfgModel4 == JNI_TRUE;
     c.allowFp16 = allowFp16 == JNI_TRUE;
     c.builtinFlowScale = builtinFlowScale;
+    c.zeroFgFlow = std::clamp<jint>(zeroFgFlow, 0, 3);
     c.adaptive = adaptive == JNI_TRUE;
     c.preRotate = preRotate == JNI_TRUE;
     c.vsyncAlign = vsyncAlign == JNI_TRUE;

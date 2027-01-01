@@ -714,8 +714,9 @@ bool Engine::ensureZeroFg(uint32_t width, uint32_t height, std::string& err) {
     zerofg::Status st{};
     auto interp = zerofg::Interpolator::Create(ci, &st);
     if (interp)
-        st = interp->Resize(width, height, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_UNORM_PACK32);
-    LOGI("ZeroFG create/resize: %d", static_cast<int>(st));
+        st = interp->Resize(width, height, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_UNORM_PACK32,
+                            static_cast<uint32_t>(effective_.zeroFgFlow));
+    LOGI("ZeroFG create/resize: %d (flow level %d)", static_cast<int>(st), effective_.zeroFgFlow);
     if (!interp || st != zerofg::Status::kSuccess) {
         err = st == zerofg::Status::kUnsupported ? "ZeroFG unsupported on this GPU"
                                                  : "ZeroFG error " + std::to_string(static_cast<int>(st));
@@ -928,6 +929,7 @@ void Engine::processFrame() {
         return;
     }
     governor();
+    zeroFgHeat();
     lsfgBudget();
 
     AHardwareBuffer* buffer = nullptr;
@@ -1634,7 +1636,10 @@ void Engine::updateEffective() {
     }
     if (l >= 1 && sessionProcessor_ == Processor::LsfgCpu)
         eff.backend = Backend::Builtin; // first step: the CPU takes over the motion search
-    // the full-resolution generators have no lighter setting: the first step is the built-in one
+    if (eff.zeroFgFlow == 0 && zeroFgHot_)
+        eff.zeroFgFlow = 3;
+    // the full-resolution generators have no setting light enough to free the game (ZeroFG's smallest flow
+    // saves about a fifth): the first step is the built-in one
     const bool fullRes = eff.backend == Backend::ZeroFg || eff.backend == Backend::Ghost || eff.backend == Backend::Extrap;
     if (fullRes && l >= 1)
         fullResDemoted_ = true;
@@ -1662,6 +1667,7 @@ void Engine::updateEffective() {
     const bool rebuild = eff.backend != o.backend || eff.multiplier != o.multiplier ||
                          eff.lsfgFlowScale != o.lsfgFlowScale || eff.lsfgPerformance != o.lsfgPerformance ||
                          eff.lsfgModel4 != o.lsfgModel4 ||
+                         (eff.backend == Backend::ZeroFg && eff.zeroFgFlow != o.zeroFgFlow) ||
                          eff.allowFp16 != o.allowFp16 || eff.builtinFlowScale != o.builtinFlowScale;
     if (rebuild && (sessionProcessor_ == Processor::Gpu || sessionProcessor_ == Processor::LsfgCpu)) {
         // LSFG staying LSFG: ensureLsfg swaps only the context and keeps the compiled pipelines
@@ -1736,6 +1742,25 @@ void Engine::governor() {
         recoverWatchUntil_ = now + std::chrono::seconds(6);
         setProtectLevel(protectLevel_ - 1);
     }
+}
+
+/// ZeroFG with automatic flow: the smallest motion search while Android reports moderate throttling or
+/// worse. Each change rebuilds the pipelines, so a change holds for at least a minute.
+void Engine::zeroFgHeat() {
+    const auto now = Clock::now();
+    if (activeBackend_ != 5 || active_.zeroFgFlow != 0 || now < heatCheckAt_)
+        return;
+    heatCheckAt_ = now + std::chrono::seconds(5);
+    if (thermal_ == nullptr && (thermal_ = AThermal_acquireManager()) == nullptr)
+        return;
+    const AThermalStatus status = AThermal_getCurrentThermalStatus(thermal_);
+    const bool hot = status >= ATHERMAL_STATUS_MODERATE;
+    if (status == ATHERMAL_STATUS_ERROR || hot == zeroFgHot_)
+        return;
+    LOGI("ZeroFG flow: thermal status %d, %s", static_cast<int>(status), hot ? "easing down" : "back to normal");
+    zeroFgHot_ = hot;
+    heatCheckAt_ = now + std::chrono::seconds(60);
+    updateEffective();
 }
 
 /// Keeps generated frames on time. Over budget means LSFG's GPU time is above 40 % of the game's

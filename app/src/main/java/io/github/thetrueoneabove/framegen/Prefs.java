@@ -44,6 +44,8 @@ public final class Prefs {
     public boolean lsfgModel4() { return sp.getBoolean("lsfg4", false); }
     public boolean allowFp16() { return sp.getBoolean("fp16", true); }
     public int builtinQuality() { return clamp(sp.getInt("builtinQuality", 1), 0, 2); }
+    /** ZeroFG motion resolution: 0 auto, then 50, 25, 12 % of the picture (fg::Config::zeroFgFlow). */
+    public int zerofgFlow() { return clamp(sp.getInt("zerofgFlow", 0), 0, 3); }
     public float builtinFlowScale() { return BUILTIN_QUALITY_SCALES[builtinQuality()]; }
     /** capture / virtual display resolution in percent of the screen */
     public int renderScalePercent() { return clamp(sp.getInt("renderScale", 100), 50, 100); }
@@ -216,7 +218,7 @@ public final class Prefs {
 
     /** Settings each game keeps for itself. Pre-rotation, overlay and appearance belong to the phone. */
     private static final String[] GAME_KEYS = {"preset", "mode", "backend", "multiplier", "lsfgFlow", "lsfgPerf",
-        "lsfg4", "fp16", "builtinQuality", "renderScale", "adaptive", "upscaler", "aa", "sharpness", "processor",
+        "lsfg4", "fp16", "builtinQuality", "zerofgFlow", "renderScale", "adaptive", "upscaler", "aa", "sharpness", "processor",
         "protectGame", "vsync", "orientation", "restartApp", "mouseAsTouch",
         "vibrance", "crosshair", "crosshairColor", "crosshairSize"};
 
