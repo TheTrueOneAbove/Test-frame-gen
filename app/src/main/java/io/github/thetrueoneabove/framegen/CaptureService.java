@@ -166,6 +166,7 @@ public final class CaptureService extends Service {
                     Toast.LENGTH_LONG).show();
         }
         engine.start();
+        report = new SessionReport(this);
         AppLog.i(TAG, "capture started " + size[0] + "x" + size[1] + " @" + refresh + "Hz");
         return START_NOT_STICKY;
     }
@@ -181,6 +182,8 @@ public final class CaptureService extends Service {
 
     /** The shared app changed size (rotation, resize): match the capture to it. */
     private Surface captureSurface;
+
+    private SessionReport report;
 
     private void resizeCapture(int width, int height) {
         if (virtualDisplay == null || engine == null || width <= 0 || height <= 0) return;
@@ -235,6 +238,9 @@ public final class CaptureService extends Service {
     public void onDestroy() {
         if (running) GpuBoost.stop(this);
         running = false;
+        // the shared app is the user's pick in the system dialog, so it has no name here
+        if (report != null) report.finish(engine, prefs, "");
+        report = null;
         if (overlay != null) overlay.hide();
         overlay = null;
         if (engine != null) engine.stop();

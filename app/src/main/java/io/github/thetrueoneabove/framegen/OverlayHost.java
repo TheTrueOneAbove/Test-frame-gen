@@ -35,6 +35,7 @@ final class OverlayHost implements SurfaceHolder.Callback {
     private WindowManager wm;
     private FrameLayout root;
     private Hud hud;
+    private Crosshair crosshair;
     private boolean trusted;
     private Consumer<Integer> recordingCallback;
 
@@ -74,6 +75,7 @@ final class OverlayHost implements SurfaceHolder.Callback {
         surface.getHolder().addCallback(this);
         root.addView(surface, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        crosshair = Crosshair.addTo(root, prefs);
         TextView text = new TextView(wctx);
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -119,6 +121,7 @@ final class OverlayHost implements SurfaceHolder.Callback {
     }
 
     void applyHud() {
+        if (crosshair != null) crosshair.apply(prefs);
         if (hud != null) hud.apply(prefs);
     }
 

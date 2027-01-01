@@ -115,5 +115,5 @@ void main() {
     // scene change (cut, flash, menu): motion can only produce a ghost, so show
     // the nearer real frame; .w of the flow field holds the frame's confidence
     float sceneConf = blend.w;
-    outColor = vec4(mix(raw, mix(raw, warped, vecConf), sceneConf), 1.0);
+    outColor = vec4(vivid(mix(raw, mix(raw, warped, vecConf), sceneConf)), 1.0);
 }

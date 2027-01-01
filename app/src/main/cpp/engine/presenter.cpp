@@ -119,12 +119,13 @@ void Presenter::setPreRotate(bool on) {
     }
 }
 
-void Presenter::setUpscale(int mode, int aa, float sharpness) {
+void Presenter::setUpscale(int mode, int aa, float sharpness, float vibrance) {
     if (aa != aa_)
         upscaler_.resetHistory();
     mode_ = std::clamp(mode, 0, 4);
     aa_ = std::clamp(aa, 0, 2);
     sharpness_ = std::clamp(sharpness, 0.0F, 1.0F);
+    vibrance_ = std::clamp(vibrance, 0.0F, 1.0F);
 }
 
 int Presenter::prepareUpscale(const Draw& draw, const float rect[4], bool& chain) {
@@ -396,6 +397,7 @@ VkResult Presenter::present(const Draw& draw) {
         chainSet = upscaler_.recordPre(cmd, draw.set, draw.warp, pc, upMode,
                                        upMode == Upscaler::kGsr2 ? 0 : aa_, draw.flowIdx,
                                        draw.motionStep);
+    pc.vibrance = vibrance_; // only the last pass: the history images keep the game's colours
     const VkClearValue clear{};
     const VkRenderPassBeginInfo rbi{
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,

@@ -3,6 +3,7 @@
 
 #include "capture.hpp"
 #include "cpuframe.hpp"
+#include "framestats.hpp"
 #include "ghost.hpp"
 #include "interp.hpp"
 #include "presenter.hpp"
@@ -59,6 +60,7 @@ struct Config {
     int32_t upscaler = 0;          ///< 0 bilinear, 1 FSR 1, 2 SGSR 1, 3 Lanczos, 4 GSR 2 (frames smaller than the screen)
     int32_t aa = 0;                ///< 0 off, 1 FXAA, 2 TAA (at source resolution)
     float sharpness = 0.8F;        ///< RCAS sharpness 0 .. 1 after upscaling
+    float vibrance = 0;            ///< 0 .. 1, stronger colours in the shown picture (GPU paths)
 };
 
 struct Stats {
@@ -73,6 +75,8 @@ struct Stats {
     int32_t height = 0;
     int32_t upscaled = 0;          ///< upscaler mode of the last frame (0: none)
     int32_t lsfgPaused = 0;        ///< 1: LSFG idle, the display can't show a generated frame; 2: paused, they come too late
+    float avgFps = 0;              ///< game fps over the whole session
+    float low1Fps = 0;             ///< 1 % low of the session, 0 until 100 frames
 };
 
 class Engine {
@@ -303,6 +307,8 @@ private:
     uint32_t realCount_ = 0, outCount_ = 0;
     uint32_t behindCount_ = 0; // real frames shown without their generated ones (GPU behind), per log line
     double procAccumMs_ = 0;
+    FrameStats frameStats_;
+    int64_t lastFrameNs_ = 0;    ///< capture timestamp of the previous game frame
     std::chrono::steady_clock::time_point statsStart_{};
 };
 

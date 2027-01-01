@@ -61,4 +61,7 @@ interface IPrivilegedService {
 
     /** Root only: returns the GPU devfreq governor, then sets it to value unless empty. Errors start with "!". */
     String gpuGovernor(String value) = 15;
+
+    /** Closes cached background apps (am kill-all). Returns null or an error. */
+    String freeMemory() = 16;
 }

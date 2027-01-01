@@ -15,8 +15,9 @@ struct PresentPush {
     float t;            ///< interpolation position
     float flowSize[2];  ///< motion grid size in texels
     float params[4];    ///< warp tuning
+    float vibrance;     ///< 0 off .. 1, set for the pass that draws to the screen
 };
-static_assert(sizeof(PresentPush) == 48, "push layout");
+static_assert(sizeof(PresentPush) == 52, "push layout");
 
 /// Graphics pipelines that draw into a colour render pass: a plain blit and
 /// the motion-compensated warp of the built-in interpolator.

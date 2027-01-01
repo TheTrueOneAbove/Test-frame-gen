@@ -48,8 +48,9 @@ public:
     [[nodiscard]] bool attached() const { return window_ != nullptr; }
     void setPreRotate(bool on);
     /// Upscaling of frames smaller than the content area on screen
-    /// (Upscaler::Mode), anti-aliasing (Upscaler::Aa); {@code sharpness} 0 .. 1 (RCAS).
-    void setUpscale(int mode, int aa, float sharpness);
+    /// (Upscaler::Mode), anti-aliasing (Upscaler::Aa); {@code sharpness} 0 .. 1 (RCAS),
+    /// {@code vibrance} 0 .. 1 (colours of the shown picture).
+    void setUpscale(int mode, int aa, float sharpness, float vibrance);
     /// upscaler mode the last presented frame went through (0: none)
     [[nodiscard]] int lastFrameUpscaled() const { return lastUpscaled_; }
     /// GSR 2 motion source (see Upscaler::setMotion)
@@ -78,6 +79,7 @@ private:
     int mode_ = 0;
     int aa_ = 0;
     float sharpness_ = 0.8F;
+    float vibrance_ = 0.0F;
     bool fsrWarned_ = false;
     int loggedUp_ = -1; ///< upscale state last written to the log (mode * 4 + aa)
     int lastUpscaled_ = 0;

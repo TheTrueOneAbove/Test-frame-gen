@@ -40,7 +40,7 @@ void main() {
     vec3 e = tap(sp);
     float con = pc.params.x;
     if (con <= 0.0) {
-        outColor = vec4(e, 1.0);
+        outColor = vec4(vivid(e), 1.0);
         return;
     }
     vec3 b = tap(sp + ivec2(0, -1));
@@ -67,5 +67,5 @@ void main() {
 
     float rcpL = 1.0 / (4.0 * lobe + 1.0);
     vec3 pix = (lobe * b + lobe * d + lobe * h + lobe * f + e) * rcpL;
-    outColor = vec4(clamp(pix, 0.0, 1.0), 1.0);
+    outColor = vec4(vivid(clamp(pix, 0.0, 1.0)), 1.0);
 }

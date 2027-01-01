@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import org.junit.Before;
@@ -84,6 +85,30 @@ public class GameSettingsTest {
         hud.apply(p);
         assertEquals(View.VISIBLE, v.getVisibility());
         hud.stop();
+    }
+
+    @Test
+    public void crosshairFollowsSettings() {
+        FrameLayout root = new FrameLayout(RuntimeEnvironment.getApplication());
+        Crosshair c = Crosshair.addTo(root, p);
+        assertEquals(View.GONE, c.getVisibility());
+        p.putInt("crosshair", 1);
+        p.putInt("crosshairSize", 40);
+        c.apply(p);
+        assertEquals(View.VISIBLE, c.getVisibility());
+        assertTrue(c.getLayoutParams().width >= 40);
+    }
+
+    @Test
+    public void sessionNumbersAreShown() {
+        float[] s = {60, 120, 1, 0, 2, 100, 100, 1, 0, 0, 0, 58.4f, 41.2f};
+        assertTrue(Hud.format(s, "ok").contains("average 58 fps  \u00b7  1% low 41 fps\nok"));
+        s[12] = 0; // fewer than 100 frames
+        assertFalse(Hud.format(s, "ok").contains("average"));
+        assertEquals("Game  \u00b7  42 min  \u00b7  average 58 fps  \u00b7  1% low 41 fps  \u00b7  battery 34 \u2192 39 \u00b0C",
+                SessionReport.format("Game", 42 * 60000 + 9, 58.4f, 41.2f, 34.1f, 39f));
+        assertEquals("30 s  \u00b7  average 58 fps  \u00b7  1% low 41 fps",
+                SessionReport.format("", 30000, 58.4f, 41.2f, Float.NaN, 39f));
     }
 
     @Test

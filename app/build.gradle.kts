@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.thetrueoneabove.framegen"
         minSdk = 34
         targetSdk = 37
-        versionCode = 11
-        versionName = "1.7.1"
+        versionCode = 12
+        versionName = "1.8.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -37,8 +37,8 @@ android {
         create("quest") {
             dimension = "device"
             applicationIdSuffix = ".vr"
-            versionCode = 5
-            versionName = "1.3.0"
+            versionCode = 6
+            versionName = "1.4.0"
             buildConfigField("boolean", "QUEST", "true")
         }
     }

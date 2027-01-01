@@ -111,6 +111,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
     private MaterialButton launchButton;
     private Boolean launchShowsStop;
     private TextView launchHint;
+    private TextView lastSession;
     private GlassSegmented modeGroup;
     private GlassSegmented multiplierGroup;
     private TimingChart timingChart;
@@ -748,6 +749,8 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
 
     private void buildTuning(LinearLayout p) {
         ui.pageHeader(p, "Tuning", "Changes apply immediately, even while a game is running.");
+        lastSession = ui.footnote(p, "");
+        showLastSession();
 
         LinearLayout pre = ui.section(p, "Preset");
         boolean elite = Prefs.isSnapdragon8Elite();
@@ -867,6 +870,13 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         ui.toggle(gen, "Performance graph", "Last minute of fps and battery temperature under the overlay. "
                 + "Needs the performance overlay. Cost: GPU tiny, CPU tiny (one temperature read per second)", prefs.showGraph(), v -> setBool("hudGraph", v));
 
+        LinearLayout aim = ui.section(p, "Crosshair");
+        ui.segmented(aim, "Style", Crosshair.STYLES, prefs.crosshair(), v -> setLook("crosshair", v));
+        ui.segmented(aim, "Colour", Crosshair.COLORS, prefs.crosshairColor(), v -> setLook("crosshairColor", v));
+        ui.slider(aim, "Size", "Cost: GPU tiny (one small overlay draw), CPU none. Some competitive games forbid "
+                + "crosshair overlays: check the rules of yours first.", 12, 64, 2, prefs.crosshairSize(), v -> v + " dp",
+                v -> setLook("crosshairSize", v));
+
         LinearLayout cap = ui.section(p, "Capture");
         ui.slider(cap, "Resolution", "Lower is cheaper. In Shizuku mode this is also the game's render "
                 + "resolution. Applies on the next launch. Cost: every GPU and CPU step scales with the pixel count, "
@@ -901,6 +911,13 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 + "pixel, merged into the final draw), CPU none.", 0, 100, 5,
                 prefs.sharpnessPercent(), v -> v + "%", v -> {
                     prefs.putInt("sharpness", v);
+                    customized();
+                    pushSettings();
+                });
+        ui.slider(up, "Vivid colours", "Makes dull colours stronger and leaves already vivid ones mostly alone. 0% turns it off. "
+                + "Not applied with the CPU processor. Cost: GPU tiny (a few operations in the final draw), CPU none.", 0, 100, 5,
+                prefs.vibrancePercent(), v -> v + "%", v -> {
+                    prefs.putInt("vibrance", v);
                     customized();
                     pushSettings();
                 });
@@ -942,6 +959,9 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
                 prefs.orientation(), v -> prefs.putInt("orientation", v));
         ui.toggle(shz, "Restart the game on launch", "Needed when the game is already open",
                 prefs.restartApp(), v -> prefs.putBool("restartApp", v));
+        ui.toggle(shz, "Free memory on launch", "Closes cached background apps 5 seconds after the game starts. Helps when "
+                + "memory is short, otherwise the gain is small; those apps open slower next time. Cost: GPU none, CPU a "
+                + "short burst once", prefs.freeMemory(), v -> prefs.putBool("freeMemory", v));
         if (!BuildConfig.QUEST) {
             ui.toggle(shz, "Mouse clicks as touch", "Samsung DeX or a Bluetooth mouse: left click and drag "
                     + "touch the game, right click is back, the wheel scrolls. Turn off for games with "
@@ -1235,6 +1255,18 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         customized();
         pushSettings();
         refresh();
+    }
+
+    private void showLastSession() {
+        if (lastSession == null) return; // the Tuning page is built when first opened
+        lastSession.setText("Last session: " + prefs.lastSession());
+        lastSession.setVisibility(prefs.lastSession().isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /** Drawn over the game, so it doesn't change the preset. */
+    private void setLook(String key, int v) {
+        prefs.putInt(key, v);
+        pushSettings();
     }
 
     private void setBool(String key, boolean v) {
@@ -1683,6 +1715,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         if (launchButton == null) return;
         boolean shizukuMode = prefs.mode() == Prefs.MODE_SHIZUKU;
         boolean running = sessionRunning();
+        showLastSession();
         boolean a11y = FgAccessibilityService.isEnabled(this);
         boolean overlay = Settings.canDrawOverlays(this);
         boolean shzGranted = ShizukuHelper.granted();

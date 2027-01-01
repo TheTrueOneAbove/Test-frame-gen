@@ -46,6 +46,7 @@ final class AiTools implements AiClient.Tools {
     private static final String[] GENERATORS = {"auto", "lsfg", "builtin", "zerofg", "ghost", "extrapolate", "pan"};
     private static final String[] QUALITIES = {"fast", "balanced", "quality"};
     private static final String[] UPSCALER_IDS = {"bilinear", "fsr1", "sgsr", "lanczos", "gsr2"};
+    private static final String[] CROSSHAIR_IDS = {"off", "cross", "dot", "circle"};
     private static final String[] AA_IDS = {"off", "fxaa", "taa"};
     private static final String[] ORIENTATIONS = {"landscape", "portrait", "current"};
     private static final String[] PAGES = BuildConfig.QUEST
@@ -159,6 +160,9 @@ final class AiTools implements AiClient.Tools {
                             + "FSR 2+/DLSS/XeSS need game motion vectors and depth.", UPSCALER_IDS))
                     .put("anti_aliasing", enumProp("Anti-aliasing at capture resolution, low GPU cost; taa can soften fast motion.", AA_IDS))
                     .put("sharpness_percent", intProp("RCAS sharpening after upscaling in %, 0 = off.", 0, 100))
+                    .put("vivid_colors_percent", intProp("Stronger colours in the shown picture in %, 0 = off. GPU paths only.", 0, 100))
+                    .put("crosshair", enumProp("Aiming mark in the middle of the screen. Some competitive games forbid such overlays.", CROSSHAIR_IDS))
+                    .put("free_memory_on_launch", boolProp("Shizuku mode: close cached background apps once the game has started."))
                     .put("lsfg_flow_scale_percent", intProp("LSFG optical flow resolution in %. The biggest LSFG GPU cost; 50 is the phone default.", 25, 100))
                     .put("lsfg_performance_mode", boolProp("LSFG performance shader set (cheaper)."))
                     .put("fp16", boolProp("Half-precision LSFG maths where safe (less GPU). Turn off only for artifacts."))
@@ -288,6 +292,9 @@ final class AiTools implements AiClient.Tools {
                 .put("upscaler", UPSCALER_IDS[p.upscaler()])
                 .put("anti_aliasing", AA_IDS[p.aa()])
                 .put("sharpness_percent", p.sharpnessPercent())
+                .put("vivid_colors_percent", p.vibrancePercent())
+                .put("crosshair", CROSSHAIR_IDS[p.crosshair()])
+                .put("free_memory_on_launch", p.freeMemory())
                 .put("lsfg_flow_scale_percent", p.lsfgFlowPercent())
                 .put("lsfg_performance_mode", p.lsfgPerformance())
                 .put("fp16", p.allowFp16())
@@ -385,6 +392,14 @@ final class AiTools implements AiClient.Tools {
                     else { p.putInt("aa", a); changed.add("anti-aliasing " + v); tuning = true; }
                     break;
                 }
+                case "vivid_colors_percent": err = putRange(p, "vibrance", v, 0, 100, changed, "vivid colours %d%%"); tuning |= err == null; break;
+                case "crosshair": {
+                    int c = indexOf(CROSSHAIR_IDS, v);
+                    if (c < 0) err = "expected off, cross, dot or circle";
+                    else { p.putInt("crosshair", c); changed.add("crosshair " + v); }
+                    break;
+                }
+                case "free_memory_on_launch": err = putBool(p, "freeMemory", v, changed, "free memory on launch"); break;
                 case "sharpness_percent": err = putRange(p, "sharpness", v, 0, 100, changed, "sharpness %d%%"); tuning |= err == null; break;
                 case "lsfg_flow_scale_percent": err = putRange(p, "lsfgFlow", v, 25, 100, changed, "flow scale %d%%"); tuning |= err == null; break;
                 case "lsfg_performance_mode": err = putBool(p, "lsfgPerf", v, changed, "LSFG performance mode"); tuning |= err == null; break;

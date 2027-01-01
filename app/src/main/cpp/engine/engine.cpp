@@ -412,6 +412,8 @@ void Engine::renderLoop() {
             std::lock_guard<std::mutex> lk(statsMtx_);
             stats_.realFps = static_cast<float>(realCount_ / elapsed);
             stats_.outputFps = static_cast<float>(outCount_ / elapsed);
+            stats_.avgFps = frameStats_.average();
+            stats_.low1Fps = frameStats_.low1();
             stats_.processMs = realCount_ > 0 ? static_cast<float>(procAccumMs_ / realCount_) : 0.0F;
             stats_.gpuMs = static_cast<float>(gpuMsEma_);
             stats_.activeBackend = activeBackend_;
@@ -913,6 +915,13 @@ void Engine::processFrame() {
         }
     }
     lastArrival_ = t0;
+    // the capture's own clock: t0 also contains our delays
+    int64_t frameNs = 0;
+    if (AImage_getTimestamp(image, &frameNs) == AMEDIA_OK) {
+        if (lastFrameNs_ != 0)
+            frameStats_.add(static_cast<double>(frameNs - lastFrameNs_) / 1e6);
+        lastFrameNs_ = frameNs;
+    }
 
     if (sessionProcessor_ == Processor::Cpu) {
         processFrameCpu(image);
@@ -1664,7 +1673,7 @@ void Engine::updateEffective() {
     }
     effective_ = eff;
     if (presenter_)
-        presenter_->setUpscale(eff.upscaler, eff.aa, eff.sharpness);
+        presenter_->setUpscale(eff.upscaler, eff.aa, eff.sharpness, eff.vibrance);
 }
 
 void Engine::setProtectLevel(int level) {
