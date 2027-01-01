@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-or-later
+// From ZeroFG 1.3.0 (https://github.com/ZeroFGLabs/ZeroFG), modified for Hyperframe: Resize takes a flow level.
 // ReallyZero (Mode::kReallyZero), the dense flow: RC5 seed 2 from the ZeroFG laboratory, the Eco form of its `df` profile
 // (testbed/src/core/df_runner.cc on the algorithm repository), written from the published algorithms (DIS, Kroeger et al. 2016; the Super SloMo
 // midpoint flow) and the laboratory's own cleanup:
@@ -209,6 +211,7 @@ class DfContext final : public AlgorithmContext, public DenseFlowSource {
   }
   void ForgetStart() override { have_last_ = false; }
   void SetPairRepeat(bool repeat) override { pair_repeat_ = repeat; }
+  void SetFlowLevel(uint32_t level) override { flow_level_ = level; }
   void SetPictureSize(uint32_t width, uint32_t height) override {
     picture_w_ = width;
     picture_h_ = height;
@@ -487,8 +490,8 @@ class DfContext final : public AlgorithmContext, public DenseFlowSource {
     }
     have_last_ = false;
     if (product_) {
-      finest_ = 1;
-      while (finest_ < 3 && (width_ >> finest_) > kFlowMaxWidth) ++finest_;
+      finest_ = flow_level_ > 0 ? std::min(flow_level_, 3u) : 1;
+      while (flow_level_ == 0 && finest_ < 3 && (width_ >> finest_) > kFlowMaxWidth) ++finest_;
       finest_ = std::min<uint32_t>(finest_, uint32_t(levels_.size()) - 1);
     }
     int32_t pyr = 0, flow = 0;
@@ -1211,6 +1214,7 @@ class DfContext final : public AlgorithmContext, public DenseFlowSource {
   VulkanDispatch dispatch_;
   Capabilities capabilities_;
   Backend backend_;
+  uint32_t flow_level_ = 0;    // SetFlowLevel: 0 = from the width
   uint32_t finest_ = kFinest;  // the finest solved level (RC6 proposals: 2)
   bool starts_ = false;        // the search's other starts and the agreement test: RC5 and RC7
   uint32_t picture_w_ = 0, picture_h_ = 0;  // the picture's size when it is not the flow's Reals' size (RC7)

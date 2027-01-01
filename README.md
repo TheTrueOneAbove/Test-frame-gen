@@ -548,6 +548,9 @@ to the built-in generator.
   ZeroFG is the open-source [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG)
   dense-flow generator. It needs a Vulkan 1.3 GPU and generates up to 4x;
   without one FrameGen uses the built-in generator and says why.
+  Its **Flow scale** sets the size of the optical-flow search: 50, 25 or 12 % of
+  the picture, or Auto (about 25 %, and 12 % while Android reports moderate
+  throttling or worse).
   Ghost is a GLSL port of [ghostframe](https://github.com/Lyamon4/ghostframe):
   a luma pyramid, a bilateral block search on the in-between frame's grid at
   reduced resolution, and a per-pixel compose. It runs on any GPU, up to 4x.
@@ -666,7 +669,11 @@ background move at known speeds.
 
 **`zerofg_test`** runs ZeroFG through the app's Vulkan context on the 20
 px/frame scene: about 40–42 dB against 30–31 dB for a blend (lavapipe). At 36
-px/frame on 640x360 it falls back to a blend.
+px/frame on 640x360 it falls back to a blend. Every flow scale must pass;
+`ZEROFG_BIG=1` runs at 1280x720 and `ZEROFG_COMPAT=1` uses the path the app
+takes on Adreno. With both, compared with 25 %, 50 % costs about 1.7x and
+scores 1 dB higher, and 12 % costs about 20 % less and scores 2 dB lower
+(lavapipe, a CPU renderer: a phone GPU will differ).
 
 **`ghost_test`** runs Ghost and Low latency on the same scene (lavapipe):
 interpolation scores 41–43 dB against 30–31 dB for a blend; extrapolating
@@ -781,8 +788,9 @@ pages (phone portrait/landscape, Quest panel) to `app/build/screens/`.
   project's design builds on (Android patches for lsfg-vk, and the
   accessibility-overlay approach).
 * **ZeroFG** 1.3.0 by ZeroFG Labs (Apache-2.0 OR GPL-2.0-or-later, used here
-  under GPL-2.0-or-later), vendored unmodified in
+  under GPL-2.0-or-later), vendored in
   `app/src/main/cpp/thirdparty/zerofg` with its license files and ATTRIBUTION.md.
+  Local change: `Interpolator::Resize` takes an optional flow level.
 * **ghostframe** by Alim (Lyamon4) (MIT): its WGSL shaders are ported to GLSL in
   `app/src/main/cpp/shaders/ghost_*.comp`; the originals and the license are in
   `app/src/main/cpp/thirdparty/ghostframe`. The extrapolation mode is FrameGen's.

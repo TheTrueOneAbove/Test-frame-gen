@@ -45,6 +45,7 @@ final class AiTools implements AiClient.Tools {
     private static final String[] PROCESSORS = {"gpu", "cpu_gpu", "cpu", "lsfg_cpu"};
     private static final String[] GENERATORS = {"auto", "lsfg", "builtin", "zerofg", "ghost", "extrapolate", "pan"};
     private static final String[] QUALITIES = {"fast", "balanced", "quality"};
+    private static final String[] ZEROFG_FLOWS = {"auto", "50", "25", "12"};
     private static final String[] UPSCALER_IDS = {"bilinear", "fsr1", "sgsr", "lanczos", "gsr2"};
     private static final String[] CROSSHAIR_IDS = {"off", "cross", "dot", "circle"};
     private static final String[] AA_IDS = {"off", "fxaa", "taa"};
@@ -97,7 +98,7 @@ final class AiTools implements AiClient.Tools {
                 + "- Generators: LSFG (Lossless Scaling Frame Generation 3.1, best quality, available only after "
                 + "the user imports Lossless.dll from their own purchased copy of Lossless Scaling on Steam) "
                 + "Built-in (a lighter motion-compensated interpolator that always works) and ZeroFG (open-source "
-                + "dense-flow generator, Vulkan 1.3 GPUs only, up to 4x), Ghost (Ghostframe: block-matching "
+                + "dense-flow generator, Vulkan 1.3 GPUs only, up to 4x; its flow scale sets the motion search size), Ghost (Ghostframe: block-matching "
                 + "interpolation, any GPU, up to 4x) and Extrapolate (Ghostframe motion pushed past the newest "
                 + "frame: no added latency, more artifacts on sudden motion, up to 4x) and Pan (one global camera "
                 + "shift on the Ghostframe pyramid: cheapest, best for camera pans and scrolling, up to 4x). Auto uses LSFG when imported.\n"
@@ -167,6 +168,7 @@ final class AiTools implements AiClient.Tools {
                     .put("lsfg_performance_mode", boolProp("LSFG performance shader set (cheaper)."))
                     .put("fp16", boolProp("Half-precision LSFG maths where safe (less GPU). Turn off only for artifacts."))
                     .put("builtin_quality", enumProp("Built-in generator motion quality.", QUALITIES))
+                    .put("zerofg_flow_percent", enumProp("ZeroFG motion resolution. auto is about 25 and eases to 12 while the phone is hot.", ZEROFG_FLOWS))
                     .put("adaptive_pacing", boolProp("Never queue more frames than the display shows."))
                     .put("performance_overlay", boolProp("Show the fps / GPU time overlay."))
                     .put("vsync_align", boolProp("Align presentation to vsync."))
@@ -299,6 +301,7 @@ final class AiTools implements AiClient.Tools {
                 .put("lsfg_performance_mode", p.lsfgPerformance())
                 .put("fp16", p.allowFp16())
                 .put("builtin_quality", QUALITIES[p.builtinQuality()])
+                .put("zerofg_flow_percent", ZEROFG_FLOWS[p.zerofgFlow()])
                 .put("adaptive_pacing", p.adaptive())
                 .put("performance_overlay", p.showHud())
                 .put("vsync_align", p.vsyncAlign())
@@ -404,6 +407,12 @@ final class AiTools implements AiClient.Tools {
                 case "lsfg_flow_scale_percent": err = putRange(p, "lsfgFlow", v, 25, 100, changed, "flow scale %d%%"); tuning |= err == null; break;
                 case "lsfg_performance_mode": err = putBool(p, "lsfgPerf", v, changed, "LSFG performance mode"); tuning |= err == null; break;
                 case "fp16": err = putBool(p, "fp16", v, changed, "FP16"); tuning |= err == null; break;
+                case "zerofg_flow_percent": {
+                    int f = indexOf(ZEROFG_FLOWS, v);
+                    if (f < 0) err = "expected auto, 50, 25 or 12";
+                    else { p.putInt("zerofgFlow", f); changed.add("ZeroFG flow " + v); tuning = true; }
+                    break;
+                }
                 case "builtin_quality": {
                     int q = indexOf(QUALITIES, v);
                     if (q < 0) err = "expected fast, balanced or quality";

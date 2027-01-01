@@ -822,6 +822,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         final MaterialSwitch[] lowLatency = new MaterialSwitch[1];
         final MaterialSwitch[] panOnly = new MaterialSwitch[1];
         final TextView[] genNote = new TextView[1];
+        final View[] zeroFlow = new View[2];
         final boolean extrap = prefs.backend() == NativeEngine.BACKEND_EXTRAP;
         final boolean pan = prefs.backend() == NativeEngine.BACKEND_PAN;
         final int shownGen = extrap || pan ? NativeEngine.BACKEND_GHOST : prefs.backend();
@@ -832,6 +833,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             prefs.putInt("backend", !ghost ? v : lowLatency[0].isChecked() ? NativeEngine.BACKEND_EXTRAP
                     : panOnly[0].isChecked() ? NativeEngine.BACKEND_PAN : v);
             genNote[0].setText(generatorNote(v));
+            for (View z : zeroFlow) z.setVisibility(v == NativeEngine.BACKEND_ZEROFG ? View.VISIBLE : View.GONE);
             rowOf(lowLatency[0], gen).setVisibility(ghost ? View.VISIBLE : View.GONE);
             rowOf(panOnly[0], gen).setVisibility(ghost ? View.VISIBLE : View.GONE);
             customized();
@@ -840,6 +842,14 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
         });
         genNote[0] = ui.paragraph(gen, generatorNote(shownGen));
         genNote[0].setPadding(ui.px(16), 0, ui.px(16), ui.px(12));
+        zeroFlow[0] = rowOf(ui.segmented(gen, "Flow scale", new String[] {"Auto", "50%", "25%", "12%"},
+                prefs.zerofgFlow(), v -> setInt("zerofgFlow", v)), gen);
+        zeroFlow[1] = ui.paragraph(gen, "Size of the motion search compared with the captured picture. The picture itself "
+                + "keeps its full resolution.\n"
+                + "Auto: about 25%, and 12% while your phone is hot.\n"
+                + "50%: finest motion, GPU very high, much more work than 25%. 25%: GPU high. "
+                + "12%: GPU high, somewhat less work than 25%, with softer edges on moving objects. CPU very low for all.");
+        for (View z : zeroFlow) z.setVisibility(shownGen == NativeEngine.BACKEND_ZEROFG ? View.VISIBLE : View.GONE);
         // only offered under Ghost, so switching it never changes the generator behind the user's back
         lowLatency[0] = ui.toggle(gen, "Low latency", "Show new frames right away instead of holding one back. "
                 + "Adds no delay, with more artifacts on sudden motion. Cost: the same GPU as Ghost", extrap, v -> {

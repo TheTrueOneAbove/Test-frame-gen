@@ -7,6 +7,7 @@
 #include <zerofg/zerofg.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -19,8 +20,9 @@ using namespace fg;
 
 namespace {
 
-constexpr uint32_t W = 640;
-constexpr uint32_t H = 360;
+// ZEROFG_BIG: 1280x720, to compare the cost of the flow levels at a real capture size
+const uint32_t W = std::getenv("ZEROFG_BIG") ? 1280 : 640;
+const uint32_t H = W * 9 / 16;
 
 struct Scene {
     float bgVx = 2.0F, bgVy = 1.0F;
@@ -114,9 +116,6 @@ int main() {
     auto zfg = zerofg::Interpolator::Create(ci, &st);
     if (!zfg) { std::fprintf(stderr, "ZeroFG create failed (%d)\n", int(st)); return 1; }
     const VkFormat outFmt = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
-    if ((st = zfg->Resize(W, H, VK_FORMAT_R8G8B8A8_UNORM, outFmt)) != zerofg::Status::kSuccess) {
-        std::fprintf(stderr, "ZeroFG resize failed (%d)\n", int(st)); return 1;
-    }
 
     VkCommandPool pool;
     const VkCommandPoolCreateInfo pci{.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
@@ -173,51 +172,60 @@ int main() {
 
     const Scene scene; // shortcut: at 36 px/frame on 640x360 ZeroFG falls back to a blend (measured); large motion untested
     bool ok = true;
-    for (int f = 0; f < 4; f++) {
-        const int cur = f & 1;
-        const auto px = render(scene, float(f));
-        std::memcpy(mapped, px.data(), px.size());
-        std::vector<std::vector<uint8_t>> gen(3, std::vector<uint8_t>(W * H * 4));
-        submit([&](VkCommandBuffer cmd) {
-            memoryBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT,
-                          VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-            const VkBufferImageCopy r{.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {W, H, 1}};
-            vkCmdCopyBufferToImage(cmd, buf, hist[cur].image, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
-            memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
-            if (f == 0) return;
-            const VkImageUsageFlags hu = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-            const VkImageUsageFlags ou = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                                         VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-            for (uint32_t k = 0; k < 3; k++) {
-                const auto s = zfg->Interpolate(cmd, k, zimg(hist[1 - cur], VK_FORMAT_R8G8B8A8_UNORM, hu, f),
-                                                zimg(hist[cur], VK_FORMAT_R8G8B8A8_UNORM, hu, f + 1),
-                                                float(k + 1) / 4.0F, zimg(out[k], outFmt, ou, 0));
-                if (s != zerofg::Status::kSuccess) { std::fprintf(stderr, "Interpolate failed (%d)\n", int(s)); ok = false; }
-            }
-        });
-        if (f < 2) continue; // the first pair warms up the motion history
-        for (uint32_t k = 0; k < 3; k++) {
-            submit([&](VkCommandBuffer cmd) {
-                memoryBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
-                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
-                const VkBufferImageCopy r{.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {W, H, 1}};
-                vkCmdCopyImageToBuffer(cmd, out[k].image, VK_IMAGE_LAYOUT_GENERAL, buf, 1, &r);
-            });
-            const auto* p = static_cast<const uint32_t*>(mapped);
-            std::vector<uint8_t> g(W * H * 4);
-            for (size_t i = 0; i < size_t(W) * H; i++)
-                for (int c = 0; c < 3; c++)
-                    g[i * 4 + c] = uint8_t(std::lround(((p[i] >> (10 * c)) & 1023U) * 255.0 / 1023.0));
-            const float t = float(k + 1) / 4.0F;
-            const auto gt = render(scene, float(f - 1) + t);
-            const auto a = render(scene, float(f - 1)), b = render(scene, float(f));
-            std::vector<uint8_t> blend(W * H * 4);
-            for (size_t i = 0; i < blend.size(); i++) blend[i] = uint8_t(std::lround(a[i] * (1 - t) + b[i] * t));
-            const double pz = psnr(g, gt, 8), pb = psnr(blend, gt, 8);
-            std::printf("pair %d t=%.2f: ZeroFG %.2f dB | linear blend %.2f dB\n", f, t, pz, pb);
-            ok &= pz > pb + 2.0;
+    for (uint32_t level = 0; level <= 3; level++) { // 0 = by width, then motion at 1/2, 1/4, 1/8 of the picture
+        if ((st = zfg->Resize(W, H, VK_FORMAT_R8G8B8A8_UNORM, outFmt, level)) != zerofg::Status::kSuccess) {
+            std::fprintf(stderr, "ZeroFG resize failed (%d)\n", int(st)); return 1;
         }
+        double ms = 0;
+        for (int f = 0; f < 4; f++) {
+            const int cur = f & 1;
+            const auto px = render(scene, float(f));
+            std::memcpy(mapped, px.data(), px.size());
+            std::vector<std::vector<uint8_t>> gen(3, std::vector<uint8_t>(W * H * 4));
+            const auto t0 = std::chrono::steady_clock::now();
+            submit([&](VkCommandBuffer cmd) {
+                memoryBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+                const VkBufferImageCopy r{.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {W, H, 1}};
+                vkCmdCopyBufferToImage(cmd, buf, hist[cur].image, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
+                memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+                if (f == 0) return;
+                const VkImageUsageFlags hu = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+                const VkImageUsageFlags ou = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                             VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+                for (uint32_t k = 0; k < 3; k++) {
+                    const auto s = zfg->Interpolate(cmd, k, zimg(hist[1 - cur], VK_FORMAT_R8G8B8A8_UNORM, hu, f),
+                                                    zimg(hist[cur], VK_FORMAT_R8G8B8A8_UNORM, hu, f + 1),
+                                                    float(k + 1) / 4.0F, zimg(out[k], outFmt, ou, 0));
+                    if (s != zerofg::Status::kSuccess) { std::fprintf(stderr, "Interpolate failed (%d)\n", int(s)); ok = false; }
+                }
+            });
+            if (f >= 2) ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            if (f < 2) continue; // the first pair warms up the motion history
+            for (uint32_t k = 0; k < 3; k++) {
+                submit([&](VkCommandBuffer cmd) {
+                    memoryBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                                  VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+                    const VkBufferImageCopy r{.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {W, H, 1}};
+                    vkCmdCopyImageToBuffer(cmd, out[k].image, VK_IMAGE_LAYOUT_GENERAL, buf, 1, &r);
+                });
+                const auto* p = static_cast<const uint32_t*>(mapped);
+                std::vector<uint8_t> g(W * H * 4);
+                for (size_t i = 0; i < size_t(W) * H; i++)
+                    for (int c = 0; c < 3; c++)
+                        g[i * 4 + c] = uint8_t(std::lround(((p[i] >> (10 * c)) & 1023U) * 255.0 / 1023.0));
+                const float t = float(k + 1) / 4.0F;
+                const auto gt = render(scene, float(f - 1) + t);
+                const auto a = render(scene, float(f - 1)), b = render(scene, float(f));
+                std::vector<uint8_t> blend(W * H * 4);
+                for (size_t i = 0; i < blend.size(); i++) blend[i] = uint8_t(std::lround(a[i] * (1 - t) + b[i] * t));
+                const double pz = psnr(g, gt, 8), pb = psnr(blend, gt, 8);
+                std::printf("level %u pair %d t=%.2f: ZeroFG %.2f dB | linear blend %.2f dB\n", level, f, t, pz, pb);
+                ok &= pz > pb + 2.0;
+            }
+        }
+        std::printf("level %u: %.1f ms per pair (x4)\n", level, ms / 2);
     }
     vkDeviceWaitIdle(ctx.device);
     zfg.reset();

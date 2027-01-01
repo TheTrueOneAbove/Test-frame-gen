@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-or-later
+// From ZeroFG 1.3.0 (https://github.com/ZeroFGLabs/ZeroFG), modified for Hyperframe: Resize takes a flow level.
 #pragma once
 
 #include <cstdint>
@@ -127,10 +129,13 @@ class Interpolator {
 
   // Allocates/reallocates the internal working resources.
   // This should be called outside the hot presentation path whenever possible.
+  // flow_level: the finest level the motion is solved on. 0 picks it from the width; 1, 2 and 3 are a half, a quarter and an
+  // eighth of the picture's size. The picture itself is always made at full size.
   Status Resize(uint32_t width,
                 uint32_t height,
                 VkFormat input_format,
-                VkFormat output_format);
+                VkFormat output_format,
+                uint32_t flow_level = 0);
 
   // Records commands that generate a temporal frame between previous and
   // current.
