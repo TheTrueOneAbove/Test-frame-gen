@@ -267,6 +267,7 @@ int main() {
         VkDescriptorSet blitSet = gfx.makeBlitSet(dpool, src.view, VK_IMAGE_LAYOUT_GENERAL);
         VkDescriptorSet warpSet = gfx.makeWarpSet(dpool, src.view, src.view, flow.view);
 
+        float vibrance = 0.0F;
         // Draws like Presenter::present into a tw x th "swapchain" image.
         // mode 0: bilinear blit, 1: FSR, 2: FSR on a generated (warped) frame
         auto draw = [&](int up, float sharp, int transform, uint32_t tw, uint32_t th, bool warp = false,
@@ -306,6 +307,7 @@ int main() {
             host.submit([&](VkCommandBuffer cmd) {
                 VkDescriptorSet shown = blitSet;
                 if (pre) shown = fsr.recordPre(cmd, warp ? warpSet : blitSet, warp, pc, up, aa, flowIdx, step);
+                pc.vibrance = vibrance;
                 const VkClearValue clear{};
                 const VkRenderPassBeginInfo rbi{.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
                                                 .renderPass = rp, .framebuffer = fb,
@@ -344,6 +346,22 @@ int main() {
         const auto bil = draw(0, 0, 0, OW, OH);
         const auto easu = draw(1, 0.0F, 0, OW, OH);
         const auto full = draw(1, 0.8F, 0, OW, OH);
+        {
+            auto colour = [](const std::vector<uint8_t>& p) { // mean max - min of a pixel
+                double sum = 0;
+                for (size_t i = 0; i < p.size(); i += 4)
+                    sum += std::max({p[i], p[i + 1], p[i + 2]}) - std::min({p[i], p[i + 1], p[i + 2]});
+                return sum / (double(p.size()) / 4);
+            };
+            vibrance = 0.5F;
+            const double vb = colour(draw(0, 0, 0, OW, OH)), vf = colour(draw(1, 0.8F, 0, OW, OH));
+            vibrance = 0.0F;
+            std::printf("vivid colours 50%%: blit %.1f -> %.1f, FSR %.1f -> %.1f\n", colour(bil), vb, colour(full), vf);
+            if (vb < colour(bil) * 1.05 || vf < colour(full) * 1.05 || draw(0, 0, 0, OW, OH) != bil) {
+                std::printf("FAIL: vivid colours\n");
+                ok = false;
+            }
+        }
         const double pB = psnr(bil, gt, OW, OH, 4), pE = psnr(easu, gt, OW, OH, 4), pF = psnr(full, gt, OW, OH, 4);
         const double sB = sharpness(bil, OW, OH), sE = sharpness(easu, OW, OH), sF = sharpness(full, OW, OH);
         std::printf("PSNR vs native render: bilinear %.2f dB | FSR EASU %.2f dB | FSR EASU+RCAS(0.8) %.2f dB\n",

@@ -60,6 +60,18 @@ public final class Prefs {
     /** RCAS sharpening strength after upscaling, 0 .. 100 %. */
     public int sharpnessPercent() { return clamp(sp.getInt("sharpness", 80), 0, 100); }
     public float sharpness() { return sharpnessPercent() / 100f; }
+    /** Stronger colours in the shown picture, 0 .. 100 %. */
+    public int vibrancePercent() { return clamp(sp.getInt("vibrance", 0), 0, 100); }
+    public float vibrance() { return vibrancePercent() / 100f; }
+    /** Index into Crosshair.STYLES, 0 = off. */
+    public int crosshair() { return clamp(sp.getInt("crosshair", 0), 0, 3); }
+    public int crosshairColor() { return clamp(sp.getInt("crosshairColor", 1), 0, 3); }
+    /** Width in dp. */
+    public int crosshairSize() { return clamp(sp.getInt("crosshairSize", 24), 12, 64); }
+    /** Shizuku mode: close cached background apps once the game has started. */
+    public boolean freeMemory() { return sp.getBoolean("freeMemory", false); }
+    /** Summary of the last finished session, or "". */
+    public String lastSession() { return sp.getString("lastSession", ""); }
     /** NativeEngine.PROCESSOR_*: GPU, CPU + GPU, CPU or LSFG + CPU frame generation. */
     public int processor() { return clamp(sp.getInt("processor", NativeEngine.PROCESSOR_GPU), 0, 3); }
     /** Ease off automatically (and run the GPU at low priority) when the game loses frames. */
@@ -205,7 +217,8 @@ public final class Prefs {
     /** Settings each game keeps for itself. Pre-rotation, overlay and appearance belong to the phone. */
     private static final String[] GAME_KEYS = {"preset", "mode", "backend", "multiplier", "lsfgFlow", "lsfgPerf",
         "lsfg4", "fp16", "builtinQuality", "renderScale", "adaptive", "upscaler", "aa", "sharpness", "processor",
-        "protectGame", "vsync", "orientation", "restartApp", "mouseAsTouch"};
+        "protectGame", "vsync", "orientation", "restartApp", "mouseAsTouch",
+        "vibrance", "crosshair", "crosshairColor", "crosshairSize"};
 
     /** Remember the settings of each game and bring them back when it is picked again. */
     public boolean perGame() { return sp.getBoolean("perGame", true); }

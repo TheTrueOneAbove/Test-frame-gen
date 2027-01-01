@@ -387,6 +387,13 @@ public class PrivilegedService extends IPrivilegedService.Stub {
         return out.contains("Exception") || out.contains("Error") ? out.trim() : null;
     }
 
+    @Override
+    public String freeMemory() {
+        String out = exec(new String[] {"am", "kill-all"});
+        if (out == null) return "Unable to run am kill-all";
+        return out.contains("Exception") || out.contains("Error") ? out.trim() : null;
+    }
+
     /** Runs a command, returning combined stdout/stderr or null if it could not start. */
     private static String exec(String[] cmd) {
         try {

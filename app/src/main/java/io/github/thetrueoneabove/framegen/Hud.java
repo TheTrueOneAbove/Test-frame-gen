@@ -132,9 +132,11 @@ final class Hud {
                 : s.length > 10 && s[10] == 2 ? backend + " paused (the GPU is too busy)"
                 : s.length > 10 && s[10] > 0 ? backend + " paused (game fills the display)"
                 : String.format(Locale.US, "%s x%d", backend, (int) s[4]);
+        String session = s.length > 12 && s[12] > 0
+                ? String.format(Locale.US, "%naverage %.0f fps  \u00b7  1%% low %.0f fps", s[11], s[12]) : "";
         return String.format(Locale.US,
-                "game %.0f fps \u2192 %.0f fps  \u00b7  %s  \u00b7  %s  \u00b7  %dx%d%s%s%n%s",
-                s[0], s[1], mode, gpu, (int) s[5], (int) s[6], fsr, protect, status);
+                "game %.0f fps \u2192 %.0f fps  \u00b7  %s  \u00b7  %s  \u00b7  %dx%d%s%s%s%n%s",
+                s[0], s[1], mode, gpu, (int) s[5], (int) s[6], fsr, protect, session, status);
     }
 
     /**

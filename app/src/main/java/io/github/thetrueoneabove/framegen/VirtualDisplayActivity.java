@@ -3,6 +3,7 @@ package io.github.thetrueoneabove.framegen;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.ServiceConnection;
 import android.content.pm.ActivityInfo;
@@ -15,6 +16,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.InputDevice;
@@ -49,6 +51,8 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
     private NativeEngine engine;
     private SurfaceView surfaceView;
     private Hud hud;
+    private Crosshair crosshair;
+    private SessionReport report;
     private IPrivilegedService service;
     private boolean bound;
     private int displayId = -1;
@@ -77,6 +81,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
         if (a == null || a.engine == null) return;
         a.engine.applySettings(a.prefs, a.bypass);
         if (a.launched && a.hud != null) a.hud.apply(a.prefs);
+        if (a.crosshair != null) a.crosshair.apply(a.prefs);
     }
 
     /** Ends the running session (the game returns to the main screen). */
@@ -200,6 +205,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
             root.addView(menu, mlp);
         }
 
+        crosshair = Crosshair.addTo(root, prefs);
         TextView text = new TextView(this);
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -475,16 +481,49 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
             }
             engine.setOutput(holder.getSurface(), refreshRate);
             engine.start();
+            report = new SessionReport(this);
             if (hud != null) hud.apply(prefs);
             String component = prefs.targetPackage() + "/" + prefs.targetActivity();
             String err = s.launchApp(displayId, component, prefs.restartApp());
             if (err != null) {
                 Toast.makeText(this, err, Toast.LENGTH_LONG).show();
+            } else if (prefs.freeMemory()) {
+                // later: the game must be in front by then, or it would count as a background app
+                handler.postDelayed(() -> new Thread(this::freeMemory, "free-memory").start(), 5000);
             }
             AppLog.i(TAG, "session started on display " + displayId + " " + vdWidth + "x" + vdHeight);
         } catch (RemoteException e) {
             fail("Shizuku service error: " + e.getMessage());
         }
+    }
+
+    private void freeMemory() {
+        IPrivilegedService s = service;
+        if (s == null) return;
+        ActivityManager am = getSystemService(ActivityManager.class);
+        ActivityManager.MemoryInfo before = new ActivityManager.MemoryInfo(), after = new ActivityManager.MemoryInfo();
+        am.getMemoryInfo(before);
+        try {
+            String err = s.freeMemory();
+            SystemClock.sleep(1000); // the killed processes give their memory back
+            am.getMemoryInfo(after);
+            AppLog.i(TAG, err != null ? "free memory failed: " + err
+                    : "free memory: " + (before.availMem >> 20) + " -> " + (after.availMem >> 20) + " MB available");
+        } catch (RemoteException e) {
+            AppLog.w(TAG, "free memory failed", e);
+        }
+    }
+
+    /** Also from onPause: the main screen shows the summary before this activity is destroyed. */
+    private void finishReport() {
+        if (report != null && engine != null) report.finish(engine, prefs, prefs.targetLabel());
+        report = null;
+    }
+
+    @Override
+    protected void onPause() {
+        if (isFinishing()) finishReport();
+        super.onPause();
     }
 
     private void fail(String message) {
@@ -523,6 +562,7 @@ public final class VirtualDisplayActivity extends Activity implements SurfaceHol
             displayListener = null;
         }
         if (hud != null) hud.stop();
+        finishReport();
         if (engine != null) {
             engine.stop();
             engine.setOutput(null, 0f);

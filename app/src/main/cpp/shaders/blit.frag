@@ -12,5 +12,5 @@ void main() {
         outColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
-    outColor = vec4(texture(uSrc, uv).rgb, 1.0);
+    outColor = vec4(vivid(texture(uSrc, uv).rgb), 1.0);
 }

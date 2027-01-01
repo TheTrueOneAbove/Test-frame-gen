@@ -4,6 +4,7 @@
 // the quality of the generated in-between frame against the analytic ground
 // truth (vs. a 50% blend and repeating the frame), and the time it takes.
 #include "../../app/src/main/cpp/engine/cpuframe.hpp"
+#include "../../app/src/main/cpp/engine/framestats.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -164,6 +165,16 @@ int main() {
             std::printf("FAIL (vectors %s, quality %s)\n", vecOk ? "ok" : "wrong", q ? "ok" : "too low");
             ok = false;
         }
+    }
+    {
+        // 990 frames at 60 fps, 10 at 20 fps; a still screen must not count
+        fg::FrameStats f;
+        for (int i = 0; i < 990; i++) f.add(1000.0 / 60);
+        for (int i = 0; i < 10; i++) f.add(50.0);
+        f.add(5000.0);
+        std::printf("session stats: average %.1f fps (58.8), 1%% low %.1f fps (20)\n", f.average(), f.low1());
+        ok = ok && std::fabs(f.average() - 58.8F) < 0.1F && std::fabs(f.low1() - 20.0F) < 0.2F &&
+             fg::FrameStats{}.average() == 0.0F && fg::FrameStats{}.low1() == 0.0F;
     }
     std::printf(ok ? "CPU generator test PASSED\n" : "CPU generator test FAILED\n");
     return ok ? 0 : 1;

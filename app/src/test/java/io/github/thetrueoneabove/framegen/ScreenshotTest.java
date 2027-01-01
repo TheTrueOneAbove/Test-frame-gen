@@ -294,13 +294,13 @@ public class ScreenshotTest {
         MainActivity act = start(Prefs.THEME_GLASS);
         act.findViewById(R.id.nav_generator).performClick();
         settle();
-        for (String section : new String[] {"Upscaling", "Monitor · Samsung DeX"}) {
+        for (String section : new String[] {"Upscaling", "Crosshair", "Monitor · Samsung DeX"}) {
             TextView label = findText(act.findViewById(R.id.page_container), section);
             View p = label;
             while (!(p.getParent() instanceof android.widget.ScrollView)) p = (View) p.getParent();
             ((android.widget.ScrollView) p.getParent()).scrollTo(0, label.getTop() - 20);
             settle();
-            shoot(act, section.startsWith("Up") ? "upscaling_section" : "monitor_section");
+            shoot(act, section.split(" ")[0].toLowerCase(java.util.Locale.ROOT) + "_section");
         }
         org.robolectric.shadows.ShadowDisplayManager.removeDisplay(monitor);
     }

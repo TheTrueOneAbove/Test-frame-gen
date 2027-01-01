@@ -58,6 +58,13 @@ its own releases (tags `vr-v1.0.0`, ...).
 * **Recently played first** in the library.
 * **Hide or show the stats overlay while playing**, from the notification or the
   in-game menu. The overlay and graph switches now apply to a running game.
+* **Session average and 1 % low** in the performance overlay, and a summary of
+  the last session (length, fps, battery temperature) at the top of **Tuning**.
+* **Crosshair**: cross, dot or circle in four colours. Some competitive games
+  forbid such overlays.
+* **Vivid colours** (0–100 %): a vibrance boost in the final draw.
+* **Free memory on launch** (Shizuku mode): closes cached background apps
+  5 seconds after the game starts.
 * **Search covers every app**, even with the Games filter on, and has a clear button.
 
 **New in 1.7.1**
@@ -559,6 +566,11 @@ to the built-in generator.
 * **Upscaling:** AMD FSR 1 on/off and its sharpness (0–100 %). FSR only works
   while the capture is smaller than the picture on screen; at 100 % the frame
   is shown 1:1.
+* **Vivid colours:** strengthens dull colours more than vivid ones. Applied when
+  the GPU draws the picture, so not with the CPU processor.
+* **Crosshair:** style, colour and size of an aiming mark in the screen centre.
+* **Free memory on launch** (Shizuku mode): runs `am kill-all` 5 seconds after
+  the game starts, when the game itself is in front.
 * **Mouse clicks as touch** (Shizuku mode): mouse and DeX input for touch games.
 * **Monitor · Samsung DeX:** refresh rates of connected monitors, plus Request
   max refresh rate / Reset (Shizuku).

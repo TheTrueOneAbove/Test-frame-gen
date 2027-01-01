@@ -5,6 +5,7 @@ layout(push_constant) uniform PC {
     highp float t;   // interpolation position (warp only)
     highp vec2 flowSize; // flow field size in texels (warp only)
     highp vec4 params;   // x,y: match threshold/slope; z,w: cost threshold/slope
+    float vibrance;      // 0 = off .. 1
 } pc;
 
 // Undo the swapchain pre-rotation: native framebuffer uv -> logical uv.
@@ -18,4 +19,12 @@ highp vec2 toLogical(highp vec2 n) {
 bool contentUv(highp vec2 native, out highp vec2 uv) {
     uv = (toLogical(native) - pc.rect.xy) / pc.rect.zw;
     return uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0;
+}
+
+// Stronger colours; already vivid pixels change less, greys not at all.
+vec3 vivid(vec3 c) {
+    if (pc.vibrance <= 0.0) return c;
+    float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    vec3 grey = vec3(dot(c, vec3(0.2126, 0.7152, 0.0722)));
+    return clamp(mix(grey, c, 1.0 + pc.vibrance * (1.0 - sat)), 0.0, 1.0);
 }
