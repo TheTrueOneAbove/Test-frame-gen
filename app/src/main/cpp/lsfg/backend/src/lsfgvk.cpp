@@ -103,7 +103,7 @@ namespace lsfgvk::backend {
             // only a submitted batch signals the fence: skipFrame() advances fidx without one.
             // Bounded so a GPU stall surfaces as an error instead of freezing the render thread.
             if (this->submitted && !this->cmdbufFence.wait(this->ctx.vk, 2'000'000'000ULL))
-                throw backend::error("Timeout waiting for frame generation");
+                throw backend::timeout_error("Timeout waiting for frame generation");
         }
     private:
         std::pair<lsvk::Image, lsvk::Image> sourceImages;
@@ -589,6 +589,8 @@ Lsfg31Context::Lsfg31Context(const InstanceImpl& instance,
 void Instance::scheduleFrames(Context& context) { // NOLINT (static)
     try {
         context.scheduleFrames();
+    } catch (const backend::timeout_error&) {
+        throw;
     } catch (const std::exception& e) {
         throw backend::error("Unable to schedule frames", e);
     }

@@ -6,6 +6,7 @@
 #include "framestats.hpp"
 #include "ghost.hpp"
 #include "interp.hpp"
+#include "interval.hpp"
 #include "presenter.hpp"
 #include "vkctx.hpp"
 #include "vsync.hpp"
@@ -76,7 +77,7 @@ struct Stats {
     int32_t width = 0;
     int32_t height = 0;
     int32_t upscaled = 0;          ///< upscaler mode of the last frame (0: none)
-    int32_t lsfgPaused = 0;        ///< 1: LSFG idle, the display can't show a generated frame; 2: paused, they come too late
+    int32_t lsfgPaused = 0;        ///< 1: LSFG idle, the display can't show a generated frame; 2: paused, they come too late; 3: paused by the user (any generator)
     float avgFps = 0;              ///< game fps over the whole session
     float low1Fps = 0;             ///< 1 % low of the session, 0 until 100 frames
 };
@@ -186,12 +187,13 @@ private:
     void zeroFgHeat();
     void setProtectLevel(int level);
     void lsfgBudget();
+    void pauseLsfg();
     void setLsfgStep(int step, double budgetMs);
     void runOnRender(const std::function<void()>& fn);
     void processFrame();
     bool waitUntil(std::chrono::steady_clock::time_point deadline);
     void releaseFinished(bool waitAll);
-    InFlight& nextSlot();
+    InFlight* nextSlot(); ///< null: the GPU has not finished a slot within 2 s
     void destroyBackends();
     bool ensureBackend(uint32_t width, uint32_t height);
     bool ensureLsfg(uint32_t width, uint32_t height, const Config& cfg, std::string& err);
@@ -283,7 +285,7 @@ private:
 
     // pacing
     std::chrono::steady_clock::time_point lastArrival_{};
-    double intervalNs_ = 0;       ///< EMA of real frame interval
+    FrameInterval interval_;      ///< smoothed real frame interval
     std::atomic<float> displayHz_{60.0F};
 
     // ADPF

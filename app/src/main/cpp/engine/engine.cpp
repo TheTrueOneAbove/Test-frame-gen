@@ -241,7 +241,7 @@ ANativeWindow* Engine::createInput(int32_t width, int32_t height, std::string& e
         if (ok)
             window = reader_.window();
         lastArrival_ = {};
-        intervalNs_ = 0;
+        interval_ = {};
     });
     return window;
 }
@@ -385,10 +385,12 @@ void Engine::renderLoop() {
             }
             zerofgError_.clear();
             ghostError_.clear();
-            fullResDemoted_ = false;
-            lsfgStep_ = 0;
-            lsfgUpBlockedUntil_ = {};
-            lsfgLateUntil_ = {};
+            if (cfg.bypass == active_.bypass) { // pausing and resuming keeps what was learned about this game
+                fullResDemoted_ = false;
+                lsfgStep_ = 0;
+                lsfgUpBlockedUntil_ = {};
+                lsfgLateUntil_ = {};
+            }
             presenter_->setPreRotate(cfg.preRotate);
             if (cfg.protectGame != active_.protectGame && !cfg.protectGame)
                 protectLevel_ = 0;
@@ -418,7 +420,7 @@ void Engine::renderLoop() {
             stats_.gpuMs = static_cast<float>(gpuMsEma_);
             stats_.activeBackend = activeBackend_;
             stats_.protectLevel = protectLevel_;
-            stats_.lsfgPaused = activeBackend_ != 1 || !lsfgSkip_ ? 0 : Clock::now() < lsfgLateUntil_ ? 2 : 1;
+            stats_.lsfgPaused = active_.bypass ? 3 : activeBackend_ != 1 || !lsfgSkip_ ? 0 : Clock::now() < lsfgLateUntil_ ? 2 : 1;
             stats_.width = static_cast<int32_t>(backendW_);
             stats_.height = static_cast<int32_t>(backendH_);
             stats_.upscaled = sessionProcessor_ != Processor::Cpu ? presenter_->lastFrameUpscaled() : 0;
@@ -479,11 +481,14 @@ void Engine::releaseFinished(bool waitAll) {
     }
 }
 
-Engine::InFlight& Engine::nextSlot() {
+Engine::InFlight* Engine::nextSlot() {
     const uint32_t index = slotIndex_++ % static_cast<uint32_t>(slots_.size());
     InFlight& s = slots_[index];
     if (s.pending) {
-        vkWaitForFences(ctx_.device, 1, &s.fence, VK_TRUE, 2'000'000'000ULL);
+        if (vkWaitForFences(ctx_.device, 1, &s.fence, VK_TRUE, 2'000'000'000ULL) == VK_TIMEOUT) {
+            slotIndex_--; // still in use by the GPU: try the same slot again with the next frame
+            return nullptr;
+        }
         if (s.image != nullptr)
             AImage_delete(s.image);
         s.image = nullptr;
@@ -502,7 +507,7 @@ Engine::InFlight& Engine::nextSlot() {
         s.timed = false;
     }
     vkResetFences(ctx_.device, 1, &s.fence);
-    return s;
+    return &s;
 }
 
 void Engine::destroyBackends() {
@@ -876,7 +881,7 @@ bool Engine::ensureBackend(uint32_t width, uint32_t height) {
 void Engine::updateHint(int64_t workNs) {
     if (hintSession_ == nullptr || workNs <= 0)
         return;
-    const int64_t target = intervalNs_ > 0 ? static_cast<int64_t>(intervalNs_) : 16'666'667;
+    const int64_t target = interval_.ns > 0 ? static_cast<int64_t>(interval_.ns) : 16'666'667;
     if (std::llabs(target - hintTargetNs_) > hintTargetNs_ / 10) {
         hintTargetNs_ = target;
         APerformanceHint_updateTargetWorkDuration(hintSession_, hintTargetNs_);
@@ -905,15 +910,10 @@ void Engine::processFrame() {
         return;
     }
 
-    // real frame interval (EMA, ignoring pauses)
+    // real frame interval
     if (lastArrival_.time_since_epoch().count() != 0) {
         const double dt = static_cast<double>(ns(t0 - lastArrival_));
-        if (dt > 1e6 && dt < 250e6) {
-            if (intervalNs_ <= 0)
-                intervalNs_ = dt;
-            else if (dt < intervalNs_ * 2.5)
-                intervalNs_ += (dt - intervalNs_) * 0.1;
-        }
+        interval_.add(dt);
     }
     lastArrival_ = t0;
     // the capture's own clock: t0 also contains our delays
@@ -977,12 +977,18 @@ void Engine::processFrame() {
     if (!vsync_.get(vsyncTs, periodNs))
         periodNs = static_cast<int64_t>(1e9 / std::max(1.0F, displayHz_.load()));
     auto displayable = [&](int n) {
-        if (!cfg.adaptive || intervalNs_ <= 0 || periodNs <= 0)
+        if (!cfg.adaptive || interval_.ns <= 0 || periodNs <= 0)
             return n;
-        return std::clamp(static_cast<int>(std::lround(intervalNs_ / static_cast<double>(periodNs))), 1, n);
+        return std::clamp(static_cast<int>(std::lround(interval_.ns / static_cast<double>(periodNs))), 1, n);
     };
 
-    InFlight& slot = nextSlot();
+    InFlight* const freeSlot = nextSlot();
+    if (freeSlot == nullptr) {
+        LOGW("frame dropped: the GPU has been busy for 2 s");
+        AImage_delete(image);
+        return;
+    }
+    InFlight& slot = *freeSlot;
     const uint32_t slotIndex = static_cast<uint32_t>(&slot - slots_.data());
     const uint32_t queryBase = slotIndex * 2;
     slot.image = image;
@@ -1253,6 +1259,12 @@ void Engine::processFrame() {
                 lsfg_.instance->scheduleFrames(*lsfg_.context);
                 lsfgRun_++;
             }
+        } catch (const lsfgvk::backend::timeout_error&) {
+            // the game has the GPU to itself; LSFG is fine, so pause it instead of rebuilding another generator
+            lsfg_.instance->skipFrame(*lsfg_.context);
+            lsfgRun_ = 0;
+            lsfgSkip_ = true;
+            pauseLsfg();
         } catch (const std::exception& e) {
             LOGE("LSFG failed: %s", e.what());
             lsfgFailed_ = true;
@@ -1272,7 +1284,7 @@ void Engine::processFrame() {
     }
 
 
-    if (useLsfg && cfg.adaptive && intervalNs_ > 0) {
+    if (useLsfg && cfg.adaptive && interval_.ns > 0) {
         // Generate only as many frames as the display can show; change the
         // context only after the need has been stable for 1.5 s.
         const size_t want = static_cast<size_t>(std::max(1, displayable(std::clamp(cfg.multiplier, 2, 8)) - 1));
@@ -1409,8 +1421,8 @@ void Engine::processFrameCpu(AImage* image) {
     if (!vsync_.get(vsyncTs, periodNs))
         periodNs = static_cast<int64_t>(1e9 / std::max(1.0F, displayHz_.load()));
     int n = std::clamp(cfg.multiplier, 2, 8);
-    if (cfg.adaptive && intervalNs_ > 0 && periodNs > 0)
-        n = std::clamp(static_cast<int>(std::lround(intervalNs_ / static_cast<double>(periodNs))), 1, n);
+    if (cfg.adaptive && interval_.ns > 0 && periodNs > 0)
+        n = std::clamp(static_cast<int>(std::lround(interval_.ns / static_cast<double>(periodNs))), 1, n);
     std::vector<float> times;
     if (!cfg.bypass && haveMotion && frameIndex_ >= 1) {
         for (int k = 1; k < n; k++)
@@ -1467,7 +1479,7 @@ void Engine::pace(size_t count, const std::function<VkResult(size_t)>& presentAt
     if (!haveVsync)
         periodNs = static_cast<int64_t>(1e9 / std::max(1.0F, displayHz_.load()));
     const double n = static_cast<double>(count);
-    const double interval = intervalNs_ > 0 ? intervalNs_ : static_cast<double>(periodNs) * n;
+    const double interval = interval_.ns > 0 ? interval_.ns : static_cast<double>(periodNs) * n;
     const double spacing = std::max(interval / n, static_cast<double>(periodNs) * 0.9);
 
     const auto start = Clock::now();
@@ -1687,7 +1699,7 @@ void Engine::setProtectLevel(int level) {
     if (level == protectLevel_)
         return;
     LOGI("protect game FPS: level %d -> %d (game %.1f fps, FrameGen GPU %.1f ms)", protectLevel_, level,
-         intervalNs_ > 0 ? 1e9 / intervalNs_ : 0.0, gpuMsEma_);
+         interval_.ns > 0 ? 1e9 / interval_.ns : 0.0, gpuMsEma_);
     protectLevel_ = level;
     levelChangedAt_ = Clock::now();
     updateEffective();
@@ -1698,14 +1710,14 @@ void Engine::setProtectLevel(int level) {
 /// sped up; undo steps that didn't help (the game is limited by something
 /// else, e.g. the CPU) and give quality back once the game has headroom.
 void Engine::governor() {
-    if (!active_.protectGame || intervalNs_ <= 0) {
+    if (!active_.protectGame || interval_.ns <= 0) {
         if (protectLevel_ != 0)
             setProtectLevel(0);
         return;
     }
     const auto now = Clock::now();
-    const double fps = 1e9 / intervalNs_;
-    const double gpuShare = gpuMsEma_ / (intervalNs_ / 1e6);
+    const double fps = 1e9 / interval_.ns;
+    const double gpuShare = gpuMsEma_ / (interval_.ns / 1e6);
 
     if (probing_) {
         if (now - levelChangedAt_ < std::chrono::seconds(3))
@@ -1719,6 +1731,10 @@ void Engine::governor() {
         return;
     }
     if (fps < kLowFps) {
+        if (activeBackend_ == 1 && lsfgSkip_) { // LSFG is not running: nothing to ease off
+            lowSince_ = {};
+            return;
+        }
         if (lowSince_.time_since_epoch().count() == 0)
             lowSince_ = now;
         // gave quality back and the game dropped again: return to the safer level, wait longer
@@ -1772,7 +1788,7 @@ void Engine::zeroFgHeat() {
 void Engine::lsfgBudget() {
     // idle (game near the refresh rate): generated frames aren't shown, so their cost tells us nothing
     const bool idle = lsfgIdleSince_.time_since_epoch().count() != 0;
-    if (activeBackend_ != 1 || lsfgSkip_ || idle || intervalNs_ <= 0 || gpuMsEma_ <= 0) {
+    if (activeBackend_ != 1 || lsfgSkip_ || idle || interval_.ns <= 0 || gpuMsEma_ <= 0) {
         lsfgOverSince_ = lsfgUnderSince_ = {};
         lsfgBehind_ = lsfgFrames_ = 0;
         lsfgBehindRate_ = 0;
@@ -1783,12 +1799,12 @@ void Engine::lsfgBudget() {
         lsfgBehind_ = lsfgFrames_ = 0;
         return;
     }
-    if (++lsfgFrames_ >= static_cast<uint32_t>(std::max(30.0, 1e9 / intervalNs_))) { // ~1 s window
+    if (++lsfgFrames_ >= static_cast<uint32_t>(std::max(10.0, 1e9 / interval_.ns))) { // ~1 s window
         lsfgBehindRate_ = static_cast<double>(lsfgBehind_) / lsfgFrames_;
         lsfgBehind_ = lsfgFrames_ = 0;
     }
     const Config& c = active_;
-    const double budgetMs = intervalNs_ / 1e6 * (effective_.multiplier <= 2 ? 0.55 : 0.4);
+    const double budgetMs = interval_.ns / 1e6 * (effective_.multiplier <= 2 ? 0.55 : 0.4);
     auto matters = [&](int s) {
         return s == 1 ? c.lsfgFlowScale > 0.5F : s == 2 ? c.lsfgFlowScale > 0.35F : s == 3 && c.lsfgModel4;
     };
@@ -1807,14 +1823,7 @@ void Engine::lsfgBudget() {
             } else if (lsfgOverSince_.time_since_epoch().count() == 0) {
                 lsfgOverSince_ = now;
             } else if (now - lsfgOverSince_ >= std::chrono::seconds(3)) {
-                const bool again = lsfgLateUntil_.time_since_epoch().count() != 0 &&
-                                   now - lsfgLateUntil_ < std::chrono::seconds(20);
-                lsfgLatePause_ = again ? std::min(lsfgLatePause_ * 2, std::chrono::seconds(60)) : std::chrono::seconds(10);
-                lsfgLateUntil_ = now + lsfgLatePause_;
-                lsfgStepAt_ = lsfgLateUntil_; // let the GPU time settle after the pause
-                lsfgStepWasUp_ = false;
-                LOGI("LSFG paused %d s: %.0f %% of generated frames came too late (GPU %.1f ms at %.0f fps)",
-                     static_cast<int>(lsfgLatePause_.count()), lsfgBehindRate_ * 100, gpuMsEma_, 1e9 / intervalNs_);
+                pauseLsfg();
             }
             return;
         }
@@ -1824,7 +1833,13 @@ void Engine::lsfgBudget() {
             return;
         if (lsfgStepWasUp_ && now - lsfgStepAt_ < std::chrono::seconds(15))
             lsfgUpBlockedUntil_ = now + std::chrono::seconds(120);
+        // far over: even the lighter setting would be late, so the game gets the GPU back first
+        const bool hopeless = lsfgBehindRate_ > 0.5 && gpuMsEma_ / heavier(next) > budgetMs;
+        if (hopeless)
+            pauseLsfg();
         setLsfgStep(next, budgetMs);
+        if (hopeless)
+            lsfgStepAt_ = lsfgLateUntil_;
         return;
     }
     lsfgOverSince_ = {};
@@ -1847,9 +1862,22 @@ void Engine::lsfgBudget() {
         setLsfgStep(prev, budgetMs);
 }
 
+/// Stops generating for 10 s; twice as long each time it is needed again soon after, up to 60 s.
+void Engine::pauseLsfg() {
+    const auto now = Clock::now();
+    const bool again = lsfgLateUntil_.time_since_epoch().count() != 0 &&
+                       now - lsfgLateUntil_ < std::chrono::seconds(20);
+    lsfgLatePause_ = again ? std::min(lsfgLatePause_ * 2, std::chrono::seconds(60)) : std::chrono::seconds(10);
+    lsfgLateUntil_ = now + lsfgLatePause_;
+    lsfgStepAt_ = lsfgLateUntil_; // let the GPU time settle after the pause
+    lsfgStepWasUp_ = false;
+    LOGI("LSFG paused %d s: %.0f %% of generated frames came too late (GPU %.1f ms at %.0f fps)",
+         static_cast<int>(lsfgLatePause_.count()), lsfgBehindRate_ * 100, gpuMsEma_, 1e9 / interval_.ns);
+}
+
 void Engine::setLsfgStep(int step, double budgetMs) {
     LOGI("LSFG budget: step %d -> %d (LSFG GPU %.1f ms, budget %.1f ms at %.0f fps, behind %.0f %%)", lsfgStep_,
-         step, gpuMsEma_, budgetMs, 1e9 / intervalNs_, lsfgBehindRate_ * 100);
+         step, gpuMsEma_, budgetMs, 1e9 / interval_.ns, lsfgBehindRate_ * 100);
     lsfgStepWasUp_ = step < lsfgStep_;
     lsfgStep_ = step;
     lsfgStepAt_ = Clock::now();

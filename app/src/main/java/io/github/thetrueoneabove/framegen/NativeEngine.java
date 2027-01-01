@@ -82,7 +82,7 @@ public final class NativeEngine {
 
     /**
      * realFps, outputFps, processMs, backend (1 LSFG, 2 built-in, 3 CPU + GPU, 4 CPU, 5 ZeroFG, 6 Ghostframe, 7 Extrapolate, 8 Pan),
-     * frames per real frame, w, h, gpuMs, protect level (0 = full settings), upscaler mode (0 none, 1 FSR 1, 2 SGSR, 3 Lanczos, 4 GSR 2), LSFG paused (1 = game already fills the display, 2 = GPU too busy to finish generated frames in time),
+     * frames per real frame, w, h, gpuMs, protect level (0 = full settings), upscaler mode (0 none, 1 FSR 1, 2 SGSR, 3 Lanczos, 4 GSR 2), LSFG paused (1 = game already fills the display, 2 = GPU too busy to finish generated frames in time, 3 = paused by the user, any generator),
      * average game fps of the session, 1 % low of the session (0 until 100 frames)
      */
     public synchronized float[] stats() {

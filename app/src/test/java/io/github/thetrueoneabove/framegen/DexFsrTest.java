@@ -91,6 +91,10 @@ public class DexFsrTest {
         assertTrue(Hud.format(new float[9], "ok").contains("waiting for motion"));
         float[] p = {120, 120, 1, 1, 1, 1280, 720, 2, 0, 0, 1};
         assertTrue(Hud.format(p, "ok").contains("LSFG paused"));
+        p[10] = 2;
+        assertTrue(Hud.format(p, "ok").contains("the GPU is too busy"));
+        p[10] = 3;
+        assertTrue(Hud.format(p, "ok").contains("paused (by you)"));
         p[10] = 0;
         assertTrue(Hud.format(p, "ok").contains("LSFG x1"));
     }
