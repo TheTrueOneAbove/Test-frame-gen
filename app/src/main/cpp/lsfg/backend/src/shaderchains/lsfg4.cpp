@@ -584,7 +584,7 @@ namespace {
     void Lsfg4Context::scheduleFrames() {
         // wait for the previous batch (its images are written again below)
         if (this->submitted && !this->fence.wait(this->vk, 2'000'000'000ULL)) // see Lsfg31Context::waitLast
-            throw ls::error("Timeout waiting for LSFG 4 frame generation");
+            throw timeout_error("Timeout waiting for LSFG 4 frame generation");
         if (this->submitted && this->queries != VK_NULL_HANDLE)
             this->readTimes();
         this->fence.reset(this->vk);

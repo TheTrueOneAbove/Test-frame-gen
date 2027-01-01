@@ -45,6 +45,12 @@ namespace lsfgvk::backend {
         explicit error(const std::string& msg);
     };
 
+    /// the GPU did not finish the previous batch in time; the context stays usable
+    class timeout_error : public error {
+    public:
+        using error::error;
+    };
+
     /// device features relevant to the DLL shaders
     struct DeviceFeatures {
         uint32_t maxSpirv{0x10300};

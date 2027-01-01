@@ -5,6 +5,7 @@
 // truth (vs. a 50% blend and repeating the frame), and the time it takes.
 #include "../../app/src/main/cpp/engine/cpuframe.hpp"
 #include "../../app/src/main/cpp/engine/framestats.hpp"
+#include "../../app/src/main/cpp/engine/interval.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -85,6 +86,20 @@ double ms(std::chrono::steady_clock::duration d) {
 } // namespace
 
 int main() {
+    // frame interval: one hitch is ignored, a real slowdown (120 fps menu, 15 fps world) is followed
+    FrameInterval iv;
+    for (int i = 0; i < 50; i++) iv.add(8.3e6);
+    iv.add(66e6);
+    const bool hitch = iv.ns < 9e6;
+    iv.add(8.3e6);
+    for (int i = 0; i < 4; i++) iv.add(66e6);
+    const bool slow = iv.ns > 60e6;
+    for (int i = 0; i < 60; i++) iv.add(8.3e6);
+    if (!hitch || !slow || iv.ns > 9e6) {
+        std::printf("FAIL: frame interval (hitch %d, slow %d, back %.1f ms)\n", hitch, slow, iv.ns / 1e6);
+        return 1;
+    }
+
     // half-float round trip sanity
     const float probe[] = {0.0F, 1.0F, -2.5F, 0.125F, 3.0e-5F, 100.75F};
     for (float f : probe) {
