@@ -275,6 +275,7 @@ int main(int argc, char** argv) {
     };
 
     bool ok = true;
+    int ran = 0;
     for (const bool perf : {true, false}) {
         auto tb = std::chrono::steady_clock::now();
         std::unique_ptr<lsfgvk::backend::Instance> inst;
@@ -294,6 +295,7 @@ int main(int argc, char** argv) {
         const char* name = !m4 ? (perf ? "3.1 performance" : "3.1 quality")
                                : (perf ? "4 performance" : "4 quality");
         if (const char* only = std::getenv("FG_ONLY"); only && std::strcmp(only, name) != 0) continue; // run one mode
+        ran++;
         auto& lctx = inst->openContext(W, H, flow, 1, m4);
         if (m4 && !inst->isLsfg4(lctx)) {
             std::printf("[%s] LSFG 4 context failed, fell back to 3.1\n", name);
@@ -355,6 +357,7 @@ int main(int argc, char** argv) {
     target.destroy(ctx.device);
     gfx.destroy();
     vkDestroyRenderPass(ctx.device, rp, nullptr);
+    ok &= ran > 0; // a mistyped FG_ONLY must not pass
     std::printf("%s\n", ok ? "LSFG HOST TEST PASSED" : "LSFG HOST TEST FAILED");
     return ok ? 0 : 3;
 }

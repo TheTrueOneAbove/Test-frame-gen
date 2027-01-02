@@ -1671,6 +1671,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             return;
         }
         VrBoost.readLive(this, out -> {
+            if (isDestroyed()) return;
             StringBuilder sb = new StringBuilder();
             for (String line : out == null ? new String[0] : out.split("\n")) {
                 int eq = line.indexOf('=');
@@ -2055,7 +2056,7 @@ public final class MainActivity extends AppCompatActivity implements AiTools.Hos
             lsfgRow.setSubtitle("Reading and converting the shaders…");
         }
         new Thread(() -> {
-            File tmp = new File(getCacheDir(), "Lossless.dll");
+            File tmp = new File(getCacheDir(), "Lossless" + System.nanoTime() + ".dll"); // an import may outlive a rotation
             String error;
             try (InputStream in = getContentResolver().openInputStream(uri);
                  OutputStream out = new FileOutputStream(tmp)) {

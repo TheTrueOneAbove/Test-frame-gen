@@ -156,6 +156,14 @@ bool Engine::init(std::string& err) {
         if (vkCreateQueryPool(ctx_.device, &qpi, nullptr, &queryPool_) != VK_SUCCESS)
             queryPool_ = VK_NULL_HANDLE; // timing is optional
     }
+    for (uint32_t i = 0; queryPool_ != VK_NULL_HANDLE && i < slots_.size(); ++i) {
+        // recorded once: no fence covers it, so it may still be pending when its slot is reused
+        const VkCommandBufferBeginInfo bi{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+                                          .flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT};
+        vkBeginCommandBuffer(slots_[i].endCmd, &bi);
+        vkCmdWriteTimestamp(slots_[i].endCmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPool_, i * 2 + 1);
+        vkEndCommandBuffer(slots_[i].endCmd);
+    }
     const VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64};
     const VkDescriptorPoolCreateInfo dpi{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
@@ -219,8 +227,10 @@ ANativeWindow* Engine::createInput(int32_t width, int32_t height, std::string& e
             destroyBackends();
             if (processor == Processor::Cpu) presenter_->detach();
             else cpuOut_.detach();
+            sessionProcessor_ = processor;
+            protectLevel_ = 0; // the governor does not run on the CPU, so it could never lower it
+            updateEffective();
         }
-        sessionProcessor_ = processor;
         if (processor != Processor::Gpu && !pool_) {
             // CPU frame generation: 3 workers + the render thread
             pool_ = std::make_unique<cpu::Pool>(3);
@@ -389,7 +399,8 @@ void Engine::renderLoop() {
                 fullResDemoted_ = false;
                 lsfgStep_ = 0;
                 lsfgUpBlockedUntil_ = {};
-                lsfgLateUntil_ = {};
+                lsfgLate_.until = {};
+                lsfgStepAt_ = Clock::now(); // a pause had moved it into the future
             }
             presenter_->setPreRotate(cfg.preRotate);
             if (cfg.protectGame != active_.protectGame && !cfg.protectGame)
@@ -420,7 +431,7 @@ void Engine::renderLoop() {
             stats_.gpuMs = static_cast<float>(gpuMsEma_);
             stats_.activeBackend = activeBackend_;
             stats_.protectLevel = protectLevel_;
-            stats_.lsfgPaused = active_.bypass ? 3 : activeBackend_ != 1 || !lsfgSkip_ ? 0 : Clock::now() < lsfgLateUntil_ ? 2 : 1;
+            stats_.lsfgPaused = active_.bypass ? 3 : activeBackend_ != 1 || !lsfgSkip_ ? 0 : lsfgLate_.active(Clock::now()) ? 2 : 1;
             stats_.width = static_cast<int32_t>(backendW_);
             stats_.height = static_cast<int32_t>(backendH_);
             stats_.upscaled = sessionProcessor_ != Processor::Cpu ? presenter_->lastFrameUpscaled() : 0;
@@ -1240,7 +1251,7 @@ void Engine::processFrame() {
         // Pause after 1 s of that, resume at once.
         const bool idle = cfg.bypass || displayable(static_cast<int>(lsfg_.destSets.size()) + 1) <= 1;
         const auto nowIdle = Clock::now();
-        if (nowIdle < lsfgLateUntil_) {
+        if (lsfgLate_.active(nowIdle)) {
             lsfgIdleSince_ = {};
             lsfgSkip_ = true;
         } else if (!idle) {
@@ -1274,9 +1285,6 @@ void Engine::processFrame() {
         }
         if (queryPool_ != VK_NULL_HANDLE) {
             // close the timing after the last LSFG pass (same queue, submission order)
-            vkBeginCommandBuffer(slot.endCmd, &bi);
-            vkCmdWriteTimestamp(slot.endCmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPool_, queryBase + 1);
-            vkEndCommandBuffer(slot.endCmd);
             const VkSubmitInfo esi{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1,
                                    .pCommandBuffers = &slot.endCmd};
             slot.timed = vkQueueSubmit(ctx_.queue, 1, &esi, VK_NULL_HANDLE) == VK_SUCCESS;
@@ -1711,6 +1719,7 @@ void Engine::setProtectLevel(int level) {
 /// else, e.g. the CPU) and give quality back once the game has headroom.
 void Engine::governor() {
     if (!active_.protectGame || interval_.ns <= 0) {
+        probing_ = false;
         if (protectLevel_ != 0)
             setProtectLevel(0);
         return;
@@ -1839,7 +1848,7 @@ void Engine::lsfgBudget() {
             pauseLsfg();
         setLsfgStep(next, budgetMs);
         if (hopeless)
-            lsfgStepAt_ = lsfgLateUntil_;
+            lsfgStepAt_ = lsfgLate_.until;
         return;
     }
     lsfgOverSince_ = {};
@@ -1864,15 +1873,11 @@ void Engine::lsfgBudget() {
 
 /// Stops generating for 10 s; twice as long each time it is needed again soon after, up to 60 s.
 void Engine::pauseLsfg() {
-    const auto now = Clock::now();
-    const bool again = lsfgLateUntil_.time_since_epoch().count() != 0 &&
-                       now - lsfgLateUntil_ < std::chrono::seconds(20);
-    lsfgLatePause_ = again ? std::min(lsfgLatePause_ * 2, std::chrono::seconds(60)) : std::chrono::seconds(10);
-    lsfgLateUntil_ = now + lsfgLatePause_;
-    lsfgStepAt_ = lsfgLateUntil_; // let the GPU time settle after the pause
+    lsfgLate_.start(Clock::now());
+    lsfgStepAt_ = lsfgLate_.until; // let the GPU time settle after the pause
     lsfgStepWasUp_ = false;
     LOGI("LSFG paused %d s: %.0f %% of generated frames came too late (GPU %.1f ms at %.0f fps)",
-         static_cast<int>(lsfgLatePause_.count()), lsfgBehindRate_ * 100, gpuMsEma_, 1e9 / interval_.ns);
+         static_cast<int>(lsfgLate_.length.count()), lsfgBehindRate_ * 100, gpuMsEma_, 1e9 / interval_.ns);
 }
 
 void Engine::setLsfgStep(int step, double budgetMs) {

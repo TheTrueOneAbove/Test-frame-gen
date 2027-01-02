@@ -171,6 +171,10 @@ final class AiClient {
             JSONArray content = resp.optJSONArray("content");
             if (content == null) content = new JSONArray();
             String stop = resp.optString("stop_reason", "");
+            // a reply cut off mid-call never gets a tool_result, and the API rejects a history with such a call
+            for (int i = content.length() - 1; i >= 0 && !"tool_use".equals(stop); i--) {
+                if ("tool_use".equals(content.getJSONObject(i).optString("type"))) content.remove(i);
+            }
             String text = anthropicText(content);
             if (content.length() == 0) {
                 if (round > 0) return answer.length() > 0 ? finish(answer) : "Done.";
@@ -289,7 +293,7 @@ final class AiClient {
             if (hasCalls) {
                 for (int i = 0; i < calls.length(); i++) {
                     JSONObject call = calls.getJSONObject(i);
-                    if (call.optString("id").isEmpty()) call.put("id", "call_" + round + "_" + i);
+                    if (call.isNull("id") || call.optString("id").isEmpty()) call.put("id", "call_" + round + "_" + i);
                     if (!call.has("type")) call.put("type", "function");
                 }
                 assistant.put("tool_calls", calls);
@@ -305,7 +309,7 @@ final class AiClient {
                 JSONObject fn = call.optJSONObject("function");
                 String name = fn == null ? "" : fn.optString("name");
                 JSONObject input;
-                Object rawArgs = fn == null ? null : fn.opt("arguments");
+                Object rawArgs = fn == null || fn.isNull("arguments") ? null : fn.opt("arguments");
                 if (rawArgs instanceof JSONObject) {
                     input = (JSONObject) rawArgs;
                 } else {
@@ -421,7 +425,11 @@ final class AiClient {
                 c.setReadTimeout(180_000);
                 c.setRequestMethod(method);
                 c.setRequestProperty("accept", "application/json");
-                for (Map.Entry<String, String> e : headers.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
+                try {
+                    for (Map.Entry<String, String> e : headers.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
+                } catch (IllegalArgumentException e) { // its message contains the key
+                    throw new AiException("The API key contains characters that are not allowed.", 0);
+                }
                 if (payload != null) {
                     c.setDoOutput(true);
                     c.setRequestProperty("content-type", "application/json");

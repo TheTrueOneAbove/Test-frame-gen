@@ -194,6 +194,16 @@ public class AiClientTest {
     }
 
     @Test
+    public void cutOffToolCallIsNotKeptInTheHistory() throws Exception {
+        reply(200, "{\"stop_reason\":\"max_tokens\",\"content\":[{\"type\":\"text\",\"text\":\"partial\"},"
+                + "{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"get_status\",\"input\":{}}]}");
+        AiClient.Config cfg = new AiClient.Config(AiProvider.ANTHROPIC, "k", "claude-haiku-4-5", base);
+        AiClient.Conversation conv = new AiClient.Conversation();
+        new AiClient().send(conv, cfg, "S", "hello", new FakeTools(), null);
+        assertFalse(conv.messages.toString(), conv.messages.toString().contains("tool_use"));
+    }
+
+    @Test
     public void anthropicRetriesWithoutFallbacksWhenRejected() throws Exception {
         reply(400, "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"fallbacks: not supported\"}}");
         reply(200, "{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}");
@@ -335,6 +345,16 @@ public class AiClientTest {
         assertEquals(Arrays.asList("claude-opus-5-5", "claude-haiku-5-5"), claude);
         assertEquals("2026-10-21", header(headers.get(1), "anthropic-version"));
         assertTrue(paths.get(1).startsWith("/v1/models"));
+    }
+
+    @Test
+    public void badKeyIsReportedWithoutShowingIt() throws Exception {
+        try {
+            new AiClient().listModels(new AiClient.Config(AiProvider.ANTHROPIC, "sk-secret\nx", "", base));
+            fail("expected an error");
+        } catch (AiClient.AiException e) {
+            assertFalse(e.getMessage(), e.getMessage().contains("sk-secret"));
+        }
     }
 
     // --- providers ----------------------------------------------------------------------------

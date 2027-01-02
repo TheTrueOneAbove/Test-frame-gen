@@ -6,6 +6,7 @@
 #include "../../app/src/main/cpp/engine/cpuframe.hpp"
 #include "../../app/src/main/cpp/engine/framestats.hpp"
 #include "../../app/src/main/cpp/engine/interval.hpp"
+#include "../../app/src/main/cpp/engine/latepause.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -98,6 +99,27 @@ int main() {
     if (!hitch || !slow || iv.ns > 9e6) {
         std::printf("FAIL: frame interval (hitch %d, slow %d, back %.1f ms)\n", hitch, slow, iv.ns / 1e6);
         return 1;
+    }
+
+    // LSFG pause: 10 s, doubling to 60 s while it is needed again within 20 s of the last one's end
+    {
+        using namespace std::chrono_literals;
+        LatePause p;
+        const auto t0 = LatePause::Time{} + 1h;
+        const auto expect = [&](const char* what, LatePause::Time now, std::chrono::seconds want) {
+            p.start(now);
+            if (p.until == now + want && p.active(now) && !p.active(p.until)) return true;
+            std::printf("FAIL: LSFG pause %s: %d s, want %d\n", what, static_cast<int>(p.length.count()),
+                        static_cast<int>(want.count()));
+            return false;
+        };
+        if (p.active(t0) || !expect("first", t0, 10s) || !expect("again at the end", p.until, 20s) ||
+            !expect("again just inside 20 s", p.until + 19999ms, 40s) || !expect("capped", p.until, 60s) ||
+            !expect("stays capped", p.until, 60s) || !expect("after 20 s quiet", p.until + 20s, 10s) ||
+            !expect("timeout during a pause", p.until - 5s, 20s))
+            return 1;
+        p.until = {}; // settings changed
+        if (p.active(t0) || !expect("after a reset", t0, 10s)) return 1;
     }
 
     // half-float round trip sanity

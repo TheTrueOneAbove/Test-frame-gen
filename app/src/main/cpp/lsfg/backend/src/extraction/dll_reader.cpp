@@ -201,10 +201,10 @@ std::unordered_map<uint32_t, std::vector<uint8_t>> backend::extractResourcesFrom
             throw ls::error("resource data entry points outside resource section");
 
         // extract resource
-        std::vector<uint8_t> resource(entry->size);
         fileOffset = (entry->offset - rsrc_rva) + rsrc_offset.value();
         if (fileOffset + entry->size > data.size())
             throw ls::error("resource data entry points outside file");
+        std::vector<uint8_t> resource(entry->size);
         std::copy_n(&data.at(fileOffset), entry->size, resource.data());
         resources.emplace(rsrcTblEntry.id, std::move(resource));
     }

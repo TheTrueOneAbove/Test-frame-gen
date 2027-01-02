@@ -7,6 +7,7 @@
 #include "ghost.hpp"
 #include "interp.hpp"
 #include "interval.hpp"
+#include "latepause.hpp"
 #include "presenter.hpp"
 #include "vkctx.hpp"
 #include "vsync.hpp"
@@ -266,8 +267,7 @@ private:
     bool lsfgSkip_ = false;       ///< the display can't show a generated frame: LSFG not run
     int lsfgRun_ = 0;             ///< frames generated since the last skip
     std::chrono::steady_clock::time_point lsfgIdleSince_{};
-    std::chrono::steady_clock::time_point lsfgLateUntil_{}; ///< generated frames come too late to be shown: LSFG not run
-    std::chrono::seconds lsfgLatePause_{10};
+    LatePause lsfgLate_;          ///< generated frames come too late to be shown: LSFG not run
     AThermalManager* thermal_ = nullptr;
     bool zeroFgHot_ = false;      ///< auto ZeroFG flow is eased to 1/8 until the phone cools
     std::chrono::steady_clock::time_point heatCheckAt_{};
